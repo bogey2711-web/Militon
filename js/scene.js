@@ -1,12 +1,13 @@
-// Draws every scene on one low-resolution canvas, as if seen through a thermal sight.
-// Everything is drawn from heat levels 0 (cold) to 7 (hot) and coloured by the palette.
+// Draws every scene on one low-resolution canvas.
+// The tank is seen through a thermal sight: heat levels 0 (cold) to 7 (hot), coloured by the palette.
+// The other scenes are in full colour. A colour is a level in the current palette, or a CSS colour.
 // This file holds the shared tools, the battlefield and the tank. The jet, destroyer, soldier
 // and map each have a file of their own.
-import { PX as PX_PER_M, REV, rng } from './draw.js?v=3';
-import { plane } from './plane.js?v=3';
-import { ship } from './ship.js?v=3';
-import { soldier } from './soldier.js?v=3';
-import { map } from './map.js?v=3';
+import { PX as PX_PER_M, REV, rng, mix, SMOKE, SPARK, FIRE } from './draw.js?v=4';
+import { plane } from './plane.js?v=4';
+import { ship } from './ship.js?v=4';
+import { soldier } from './soldier.js?v=4';
+import { map } from './map.js?v=4';
 export const GOAL = 7000; // units of distance in a perfect round
 const WORLDS = { tank: null, plane, ship, soldier, map };
 
@@ -50,7 +51,7 @@ export class Scene {
     this.props = makeProps();
     this.pos = 0; this.cam = 0; this.act_ = null; this.things = []; this.parts = []; this.stall = 0;
     this.drift = 0; this.mode = 'map'; this.world = map; this.labels = []; this.zones = [];
-    this.palette = PALETTES.green;
+    this.heat = PALETTES.green; this.palette = map.palette;
     this.still = false;
     this.resize();
     addEventListener('resize', () => this.resize());
@@ -58,10 +59,15 @@ export class Scene {
     requestAnimationFrame(loop);
   }
   /** Choose the scene: tank, plane, ship, soldier or map. */
-  setMode(mode) { this.mode = mode; this.world = WORLDS[mode]; this.land = null; this.reset(0); }
+  setMode(mode) { this.mode = mode; this.world = WORLDS[mode]; this.palette = this.world?.palette || this.heat; this.land = null; this.reset(0); }
   get sx() { return this.pos * PX_PER_M + this.drift; } // our place in the world, in world pixels
   X(wx) { return this.X0 + wx - this.sx; }              // world pixels to screen pixels
-  setPalette(name) { this.palette = PALETTES[name] || PALETTES.green; this.dirty = true; }
+  setPalette(name) { this.heat = PALETTES[name] || PALETTES.green; if (!this.world) this.palette = this.heat; this.dirty = true; }
+  /** The position to show, which can dip during an action. */
+  get shown() { return this.world?.shown?.(this) ?? this.pos; }
+  /** Draw with other colours for a moment. */
+  tint(palette, paint) { const old = this.palette; this.palette = palette; paint(); this.palette = old; }
+  ink(c) { return typeof c === 'string' ? c : this.palette[c]; }
   resize() {
     this.scale = Math.max(2, Math.min(Math.round(innerHeight / 290), Math.round(innerWidth / 190)));
     this.w = this.canvas.width = Math.ceil(innerWidth / this.scale);
@@ -152,10 +158,10 @@ export class Scene {
     if (t > a.end) { this.stall = 0; if (a.points) this.pos = a.to; this.act_ = null; this.parts = []; }
   }
 
-  box(x, y, w, h, c) { this.g.fillStyle = this.palette[c]; this.g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }
+  box(x, y, w, h, c) { this.g.fillStyle = this.ink(c); this.g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }
   // Hard-edged polygon fill, so shapes stay pixelated.
   poly(ox, oy, pts, c) {
-    this.g.fillStyle = this.palette[c];
+    this.g.fillStyle = this.ink(c);
     const ys = pts.map((p) => p[1]);
     for (let y = Math.min(...ys); y < Math.max(...ys); y++) {
       const xs = [];
@@ -171,7 +177,7 @@ export class Scene {
     }
   }
   ridge(speed, base, amp, c, seed) {
-    this.g.fillStyle = this.palette[c];
+    this.g.fillStyle = this.ink(c);
     const off = this.sx * speed;
     for (let x = 0; x < this.w; x += 2) {
       const u = (x + Math.floor(off / 2) * 2) * 0.012 + seed;
@@ -220,6 +226,7 @@ export class Scene {
   /** The flash of an explosion, t milliseconds after it starts. */
   blast(x, y, t, size = 1) {
     const r = (14 + t / 9) * size;
+    if (this.world && this.palette !== FIRE) return this.tint(FIRE, () => this.blast(x, y, t, size));
     for (let k = 0; k < 3; k++) { const q = r * (1 - k * 0.25); this.poly(x, y, Array.from({ length: 14 }, (_, i) => { const w = q * (i % 2 ? 0.75 : 1.1); return [Math.round(Math.cos((i * Math.PI) / 7) * w), Math.round(Math.sin((i * Math.PI) / 7) * w)]; }), 5 + k); }
   }
   sky(now) {
@@ -227,22 +234,28 @@ export class Scene {
     const r = rng(7);
     for (let i = 0; i < 50; i++) this.box(r() * this.w, r() * this.ground * 0.6, 1, 1, i % 5 ? 2 : 4);
   }
-  clouds(now, speed, n) {
-    const wide = Math.max(260, this.w + 90), r = rng(61);
-    for (let i = 0; i < n; i++) {
-      const x = ((((r() * wide - this.sx * speed * (0.6 + r() * 0.6)) % wide) + wide) % wide) - 60, y = this.ground * (0.12 + r() * 0.55), l = 26 + r() * 26;
-      this.box(x, y, l, 3, 2); this.box(x + 6, y - 3, l * 0.6, 3, 2); this.box(x - 5, y + 3, l * 0.8, 2, 1);
-    }
+  /** A daytime sky, from the top colour down to the horizon at y1. */
+  day(top, low, y1) { const n = 16; for (let i = 0; i < n; i++) { const y = Math.round((i * y1) / n); this.box(0, y, this.w, Math.ceil(y1 / n) + 1, mix(top, low, (i / (n - 1)) ** 1.3)); } }
+  /** One white cloud, l wide, with its flat base at y. */
+  cloud(x, y, l, white = '#ffffff', shade = '#d3e6f4') {
+    x = Math.round(x); y = Math.round(y); const k = l / 40;
+    this.box(x, y - 5 * k, l, 5 * k, white); this.box(x + 6 * k, y - 10 * k, l * 0.62, 6 * k, white); this.box(x + 13 * k, y - 14 * k, l * 0.3, 5 * k, white); this.box(x - 5 * k, y - 2 * k, l + 9 * k, 2 * k, white); this.box(x + 2 * k, y, l - 3 * k, 2 * k, shade); this.box(x + 9 * k, y - 4 * k, l * 0.3, k + 1, shade);
   }
-  smoke(x, y, now, { n = 7, rise = 9, back = 26, size = 4, pace = 420, c = 4 } = {}) {
+  clouds(speed, n, white, shade) {
+    const wide = Math.max(260, this.w + 110), r = rng(61);
+    for (let i = 0; i < n; i++) { const q = r(), x = ((((r() * wide - this.sx * speed * (0.6 + q * 0.6)) % wide) + wide) % wide) - 60; this.cloud(x, this.ground * (0.14 + r() * 0.5), 24 + q * 26, white, shade); }
+  }
+  smoke(x, y, now, o = {}) { if (this.world) this.tint(SMOKE, () => this.fumes(x, y, now, o)); else this.fumes(x, y, now, o); }
+  fumes(x, y, now, { n = 7, rise = 9, back = 26, size = 4, pace = 420, c = 4 } = {}) {
     for (let i = 0; i < n; i++) { const a = (now / pace + i / n) % 1, sway = Math.sin(i * 2.4 + now / 600) * a * size * 0.6; this.puff(x - a * back + sway, y - a * rise - (i % 3) * 2, 2 + a * size * (0.6 + (i % 4) * 0.15), a > 0.75 ? c - 2 : a > 0.4 ? c - 1 : c); }
   }
   puff(x, y, s, c) { const k = s > 4 ? Math.round(s / 4) : 0; this.box(x - s / 2 + k, y - s / 2, s - 2 * k, s, c); if (k) this.box(x - s / 2, y - s / 2 + k, s, s - 2 * k, c); }
   flames(x, y, w, h, now) {
+    const [outer, inner] = this.world ? ['#ff7a1c', '#ffd85a'] : [6, 7];
     for (let i = 0; i < w; i += 2) {
       const f = 0.45 + 0.3 * Math.sin(now / 70 + i * 1.7) + 0.25 * Math.sin(now / 43 + i * 2.9), k = Math.sin((Math.PI * (i + 1)) / (w + 1));
       const fh = Math.max(2, h * f * (0.4 + k));
-      this.box(x + i, y - fh, 2, fh, 6); this.box(x + i, y - fh * 0.55, 2, fh * 0.55, 7);
+      this.box(x + i, y - fh, 2, fh, outer); this.box(x + i, y - fh * 0.55, 2, fh * 0.55, inner);
     }
   }
   /** Running gear, hull and turret, facing right from x. o: spin, kick, dim (cooler), hot (engine), hull/turret/track off. */
@@ -354,19 +367,22 @@ export class Scene {
     this.cam += (need - this.cam) * 0.1;
     const tankX = Math.round(this.tankX() - this.cam), toX = this.toX = (m) => tankX + 30 + (m - this.pos) * PX_PER_M;
     this.X0 = tankX + 30; this.X0base = this.tankX() + 30;
-    if (this.world?.draw) this.world.draw(this, now); else this.battlefield(now, ground, tankX, toX);
+    if (this.world) this.world.draw(this, now); else this.battlefield(now, ground, tankX, toX);
+    const colours = this.palette;
     for (const p of this.parts) {
+      if (this.world) this.palette = p.grow ? SMOKE : SPARK;
       const t = (now - p.t) / 1000, y = Math.max(0, p.y + p.vy * t - (p.g * t * t) / 2), s = p.s + p.grow * t;
-      this.puff(this.X(p.x + p.vx * (y ? t : Math.min(t, 0.7))), ground + 2 - y - s / 2, s, now - p.t > p.life * 0.6 ? Math.max(2, p.c - 2) : p.c);
+      this.puff(this.X(p.x + p.vx * (y ? t : Math.min(t, 0.7))), ground + 2 - y - s / 2, s, typeof p.c === 'number' && now - p.t > p.life * 0.6 ? Math.max(2, p.c - 2) : p.c);
     }
-    if (this.mode !== 'map') this.ruler(ground, toX);
+    this.palette = colours;
+    if (this.world?.ruler) this.world.ruler(this); else if (this.mode !== 'map') this.ruler(ground, toX);
     this.onframe?.(this.labels, this.scale);
   }
   // range marks along the bottom of the scene
   ruler(ground, toX) {
     for (let m = Math.max(0, Math.ceil((this.pos - 600) / 100) * 100); m <= Math.min(GOAL, this.pos + this.w / PX_PER_M); m += 100) {
       const x = Math.round(toX(m)), big = m % 500 === 0;
-      this.box(x, ground + 7, 1, big ? 6 : 3, big ? 6 : 4);
+      this.box(x, ground + 7, 1, big ? 6 : 3, this.world ? '#ffffff' : big ? 6 : 4);
       if (big) this.labels.push({ x: x + 2, y: ground + 10, text: this.unit(m), cls: '' });
     }
     for (const [m, text] of this.zones) { const x = toX(m + 60); if (x > -100 && x < this.w) this.labels.push({ x, y: ground + 21, text, cls: 'zone' }); }
@@ -391,7 +407,7 @@ export class Scene {
     for (const p of this.props) { const x = toX(p.m); if (x > -70 && x < w + 70 && !clear(p.m)) this.prop(p, x, ground); }
     const g2 = rng(5);
     for (let i = 0; i < 900; i++) { const m = g2() * 9000 - 700, y = ground + 14 + g2() * (h - ground), x = toX(m); if (x > 0 && x < w && !(m > RIVER[0] - 20 && m < RIVER[1] + 10)) this.box(x, y, 3, 1, i % 3 ? 3 : 1); }
-    for (const o of this.things) { const x = toX(o.m); if (x > -120 && x < w + 120 && !this.world?.thing(this, o, Math.round(x), ground + 2, now)) this.thing(o, Math.round(x), ground + 2, now); }
-    if (this.world) this.world.actor(this, now); else this.tank(tankX, ground + 2, now);
+    for (const o of this.things) { const x = toX(o.m); if (x > -120 && x < w + 120) this.thing(o, Math.round(x), ground + 2, now); }
+    this.tank(tankX, ground + 2, now);
   }
 }

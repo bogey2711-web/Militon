@@ -105,3 +105,11 @@ dialog .small{display:block;width:100%;text-align:left;margin-top:8px}
 @media (max-height:700px){.hit .togo{display:none}}
 @media (max-height:480px) and (orientation:landscape){.play .next{margin-top:auto;align-self:flex-end;width:200px;font-size:22px}
 .play .fact{position:absolute;left:12px;right:224px;bottom:max(12px,env(safe-area-inset-bottom));margin:0;font-size:17px;padding:5px 10px}}
+.prep{letter-spacing:2px;display:flex;justify-content:space-between}.prep b{font-weight:400;color:var(--warn)}
+/* The coloured scenes are bright, so words on top of them get a dark edge or a dark box */
+.colour #marks span,.colour .tag,.colour .sub{color:#fff;text-shadow:0 0 2px #000,0 1px 2px #000,0 0 5px #000}
+.colour #marks .foe{color:#ffb09a}
+.colour .msg:not(:empty){background:var(--bg);padding:4px 8px}
+.colour .meta{background:var(--bg)}
+.colour .crt{background:repeating-linear-gradient(0deg,#0000000d 0 1px,transparent 1px 3px)}
+@media (max-height:480px) and (orientation:landscape){.tag{display:none}.title{margin-top:14px}.home{gap:7px}.home .big{padding:7px}}

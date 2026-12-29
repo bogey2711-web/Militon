@@ -1,10 +1,15 @@
-import { REV, rng, clamp, part, smooth } from './draw.js?v=3';
+import { REV, rng, clamp, part, smooth, mix } from './draw.js?v=4';
 // The tactical map: an invented continent with contour lines, taken bit by bit from a tiny start.
 // What the front does for each score:
 //   0 the attack is thrown back       10 the front line creeps out     30 one thrust
 //  60 a pincer from two sides         85 shelling, then three thrusts  100 paratroops, shelling and thrusts all round
 const N = 256, START = 316, STEP = 1000; // start area and area for each point, in km²
 export const areaAt = (pos) => START + (pos / 10) * STEP;
+const px32 = (q) => 0xff000000 | (parseInt(q.slice(5, 7), 16) << 16) | (parseInt(q.slice(3, 5), 16) << 8) | parseInt(q.slice(1, 3), 16);
+// Printed-map colours: low ground green, then tan, then brown. Ground we hold is washed with blue.
+const TINT = ['#7f9f5c', '#96aa63', '#b0b06c', '#c2ab6d', '#b8935c', '#a17a50', '#8f6b4c'], BLUE = '#2f62d8';
+const INK = { sea: '#24597f', grid: '#2b638b', deep: '#3f789f', coast: '#eadfb8', edge: '#4a3a2c', front: '#ffffff', land: TINT.map(px32), line: TINT.map((c) => px32(mix(c, '#5b4028', 0.4))), thick: TINT.map((c) => px32(mix(c, '#4a321e', 0.75))), ours: TINT.map((c) => px32(mix(c, BLUE, 0.62))), hatch: TINT.map((c) => px32(mix(c, BLUE, 0.8))), ourLine: TINT.map((c) => px32(mix(c, '#183a94', 0.78))) };
+for (const k of ['sea', 'grid', 'deep', 'coast', 'edge', 'front']) INK[k] = px32(INK[k]);
 const NAMES = ['KORVALE', 'TAVORIA', 'NORDHAL', 'BRENNICK', 'ISKARA', 'DRESK', 'SELMARCH', 'VARNIA', 'ORLOSK'];
 
 function noise(seed) {
@@ -53,7 +58,7 @@ function world() {
 const FULL = areaAt(7000);
 
 export const map = {
-  drift: 0,
+  drift: 0, palette: ['#14202b', '#1d2f3f', '#2b4358', '#486880', '#7f9db2', '#b9ccd8', '#ff4b3a', '#ffffff'],
   // How far out the front has reached when it holds this much of the continent.
   reach(pos) { const w = world(), n = (areaAt(pos) / FULL) * w.sorted.length; return pos >= 7000 ? w.sorted.at(-1) * 1.1 : w.sorted[clamp(Math.floor(n), 3, w.sorted.length - 1)]; },
   // Fit the view to the ground held.
@@ -90,7 +95,7 @@ export const map = {
   },
   settle() {},
   draw(s, now) {
-    const wd = world(), { w, h, ground: G, palette: P } = s, a = s.act_, t = a ? now - a.t0 : 1e9;
+    const wd = world(), { w, h, ground: G } = s, a = s.act_, t = a ? now - a.t0 : 1e9;
     const home = s.lift; // the menus show the whole continent
     let v = home ? { x: N / 2, y: N / 2, r: N * 0.44 } : this.frame(Math.round(s.pos)), c = this.reach(s.pos), pos = s.pos;
     if (a) {
@@ -103,11 +108,10 @@ export const map = {
     // The free part of the screen lies between the card and the answer box.
     const low = h < 230, wide = w > h, cy = home ? h * (wide ? 0.55 : 0.52) : low ? G : G * 0.77, room = home ? (wide ? h * 0.19 : Math.min(w, h * 0.62) * 0.5) : low ? G * 0.27 : Math.min(w * 0.47, G * 0.25);
     const sc = v.r / room, cx = w / 2; // map cells for each canvas pixel
-    const key = [w, h, G, v.x, v.y, sc, c, P[1]].join();
+    const key = [w, h, G, v.x, v.y, sc, c].join();
     if (key !== this.key) {
       this.key = key;
       if (!this.img || this.img.width !== w || this.img.height !== h) { this.img = s.g.createImageData(w, h); this.px = new Uint32Array(this.img.data.buffer); this.lv = new Int8Array(w * h); }
-      const pal = P.map((q) => 0xff000000 | (parseInt(q.slice(5, 7), 16) << 16) | (parseInt(q.slice(3, 5), 16) << 8) | parseInt(q.slice(1, 3), 16));
       const { px, lv } = this, { H, cost, own, SEA } = wd, bands = sc < 0.12 ? 90 : sc < 0.4 ? 48 : 24;
       const pre = new Float32Array(w * 2), ix = new Int16Array(w);
       for (let x = 0; x < w; x++) { const u = clamp(v.x + (x - cx) * sc, 0, N - 1.01); ix[x] = u | 0; pre[x] = u - ix[x]; }
@@ -120,17 +124,17 @@ export const map = {
           const mu = v.x + (x - cx) * sc, off = mu < 0 || mv < 0 || mu > N - 2 || mv > N - 2;
           const e = off ? 0 : H[i] * A + H[i + 1] * B + H[i + N] * C + H[i + N + 1] * D, sea = e < SEA, g = gy || Math.floor(mu / grid) !== Math.floor((mu - sc) / grid);
           const l = (lv[o] = sea ? (e > SEA - 0.05 ? -1 : -2) : Math.floor((e - SEA) * bands)), up = y ? lv[o - w] : l, lf = x ? left : l; left = l;
-          let col;
-          if (sea) col = up >= 0 || lf >= 0 ? 5 : l !== up || l !== lf ? 2 : g ? 1 : 0;
+          if (sea) px[o] = up >= 0 || lf >= 0 ? INK.coast : l !== up || l !== lf ? INK.deep : g ? INK.grid : INK.sea;
           else {
+            const z = Math.min(6, ((e - SEA) * 14) | 0); let col;
             const q = cost[i] * A + cost[i + 1] * B + cost[i + N] * C + cost[i + N + 1] * D, mine = q <= c, who = mine ? 99 : own[r0 + ix[x] + (fx > 0.5 ? 1 : 0) + (fy > 0.5 ? N : 0)];
             const contour = l !== up || l !== lf, big = contour && Math.max(l, up, lf) % 4 === 0;
-            col = mine ? (contour ? (big ? 5 : 4) : (x + y) % 5 === 0 ? 4 : 3) : contour ? (big ? 3 : 2) : 1;
-            if (up < 0 || lf < 0) col = 5;
-            else if (who !== upO[x] || (leftO !== -1 && who !== leftO)) { if (upO[x] === 99 || leftO === 99 || mine) col = 7; else if ((x + y) % 4 < 2) col = 4; }
-            upO[x] = leftO = who; px[o] = pal[col]; continue;
+            col = (mine ? (contour ? INK.ourLine : (x + y) % 5 === 0 ? INK.hatch : INK.ours) : big ? INK.thick : contour ? INK.line : INK.land)[z];
+            if (up < 0 || lf < 0) col = INK.coast;
+            else if (who !== upO[x] || (leftO !== -1 && who !== leftO)) { if (upO[x] === 99 || leftO === 99 || mine) col = INK.front; else if ((x + y) % 4 < 2) col = INK.edge; }
+            upO[x] = leftO = who; px[o] = col; continue;
           }
-          upO[x] = leftO = -1; px[o] = pal[col];
+          upO[x] = leftO = -1;
         }
       }
     }
@@ -144,7 +148,7 @@ export const map = {
       const u = smooth(part(t, 200, a.points ? a.stop : REV + 500)), back = a.points ? 0 : part(t, a.stop, a.stop + 900);
       for (const q of a.arrows) this.arrow(s, [X(q.a), Y(q.a)], [X(q.b), Y(q.b)], q.bend, u * (1 - back), t > a.end - 700 && a.points);
       if (!a.points && t > REV + 500) { const q = a.arrows[0]; if (q && back < 1) { const x = Math.round(X(q.b)), y = Math.round(Y(q.b)); for (let i = -6; i < 7; i++) { b(x + i, y + i, 2, 2, 7); b(x + i, y - i, 2, 2, 7); } } }
-      for (const q of a.shells) { const d = t - q.t; if (d > 0 && d < 520) this.ring(s, X(q.at), Y(q.at), 2 + d / 38, d < 160 ? 7 : 6, d < 130); }
+      for (const q of a.shells) { const d = t - q.t; if (d > 0 && d < 520) this.ring(s, X(q.at), Y(q.at), 2 + d / 38, d < 160 ? '#ffe07a' : 6, d < 130); }
       for (const q of a.drops) { const d = t - q.t, x = Math.round(X(q.at)), y = Math.round(Y(q.at) - 26 * Math.max(0, 1 - d / 1300)); if (d > 0 && t < a.end - 500) { s.poly(x - 5, y - 9, [[1, 2], [3, 0], [8, 0], [10, 2], [11, 5], [0, 5]], 7); b(x - 4, y - 4, 1, 3, 6); b(x + 4, y - 4, 1, 3, 6); b(x - 1, y - 2, 3, 4, 7); } }
     }
     // names
@@ -153,13 +157,13 @@ export const map = {
     if (areaAt(pos) < FULL * 0.97) lab(wd.hq, 'ENEMY HQ', 'zone mid foe');
     for (const [x, y, name] of wd.names) { const k = Math.round(y) * N + Math.round(x); if (wd.cost[k] > c && Math.hypot(x - wd.hq[0], y - wd.hq[1]) / sc > 34 && Math.hypot(x - wd.home[0], y - wd.home[1]) / sc > 30) lab([x, y], name, 'mid'); }
   },
-  ring(s, x, y, r, c, full) { const n = Math.max(8, Math.round(r * 5)); if (full) s.puff(x, y, r * 1.6, 7); for (let i = 0; i < n; i++) s.box(x + Math.cos((i / n) * 6.283) * r, y + Math.sin((i / n) * 6.283) * r, 1, 1, c); },
+  ring(s, x, y, r, c, full) { const n = Math.max(8, Math.round(r * 5)); if (full) s.puff(x, y, r * 1.6, '#ffb03a'); for (let i = 0; i < n; i++) s.box(x + Math.cos((i / n) * 6.283) * r, y + Math.sin((i / n) * 6.283) * r, 1, 1, c); },
   arrow(s, A, B, bend, u, fade) {
     if (u <= 0.02 || fade) return;
     const mx = (A[0] + B[0]) / 2 - (B[1] - A[1]) * bend, my = (A[1] + B[1]) / 2 + (B[0] - A[0]) * bend, at = (k) => [(1 - k) ** 2 * A[0] + 2 * k * (1 - k) * mx + k * k * B[0], (1 - k) ** 2 * A[1] + 2 * k * (1 - k) * my + k * k * B[1]];
     const len = Math.hypot(B[0] - A[0], B[1] - A[1]), wide = clamp(len / 14, 2, 5), n = Math.ceil(len * 1.3);
     const tip = at(u), pre = at(Math.max(0, u - 0.08)), an = Math.atan2(tip[1] - pre[1], tip[0] - pre[0]);
-    for (const [grow, col] of [[2, 0], [0, 7]]) {
+    for (const [grow, col] of [[2, '#ffffff'], [0, '#1c49c4']]) {
       for (let i = Math.floor(n * 0.12); i <= n * u; i++) { const [x, y] = at(i / n); s.puff(x, y, wide * (0.7 + (0.5 * i) / n) + grow, col); }
       const z = wide * 2 + 2 + grow, pts = [[z, 0], [-z * 0.6, -z], [-z * 0.6, z]].map(([p, q]) => [Math.round(p * Math.cos(an) - q * Math.sin(an)), Math.round(p * Math.sin(an) + q * Math.cos(an))]);
       s.poly(tip[0], tip[1], pts, col);

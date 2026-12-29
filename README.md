@@ -2,8 +2,9 @@
 
 A free daily trivia game about armoured vehicles, aircraft, ships and military equipment, in the style of
 [Krillion](https://krillion.io/). Seven prompts, 25 seconds each. The rarer your answer, the
-further you advance. In a mixed round a tiny country spreads across a contour map; in a category round a tank, jet,
-destroyer or soldier moves forward, with a different action for each rarity. It is an unofficial fan game, not connected to Krillion.
+further you advance. In a mixed round a tiny country spreads across a contour map; in a category round a tank
+drives, a jet climbs, a destroyer sails or a soldier walks through eight biomes, with a different action for each rarity.
+Only the tank is seen through a thermal sight. It is an unofficial fan game, not connected to Krillion.
 
 ## Turn on GitHub Pages
 
@@ -33,6 +34,7 @@ Titles and short descriptions are from Wikipedia, under
 | `js/app.js` | Screens, rounds, scoring, saved results |
 | `js/scene.js` | The canvas, shared drawing tools, the battlefield and the tank |
 | `js/plane.js`, `js/ship.js`, `js/soldier.js`, `js/map.js` | The other scenes. Each lists at the top what happens at every score |
+| `js/props.js` | Trees, cactuses, rocks and other things on the ground in the coloured scenes |
 | `js/modes.js` | Units, zones and facts for each kind of round, with a source for every fact |
 | `js/match.js` | Decides whether a typed answer counts. `JOKES` lists the "Too Clever" answers |
 | `data/game.json` | Prompts, answers and the daily running order (generated) |

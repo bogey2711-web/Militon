@@ -1,9 +1,9 @@
-import { findAnswer, suggest, tooClever, key } from './match.js?v=3';
-import { Scene, GOAL } from './scene.js?v=3';
-import { MODES, modeOf, zoneAt, factsBetween } from './modes.js?v=3';
-import { sound } from './sound.js?v=3';
+import { findAnswer, suggest, tooClever, key } from './match.js?v=4';
+import { Scene, GOAL } from './scene.js?v=4';
+import { MODES, modeOf, zoneAt, factsBetween } from './modes.js?v=4';
+import { sound } from './sound.js?v=4';
 
-const SECONDS = 25, READ_MS = 3000, PER_ROUND = 7;
+const SECONDS = 25, READY_MS = 3000, PER_ROUND = 7;
 const CATS = {
   armour: ['Armour', 'Tanks, tank destroyers, APCs, IFVs and armoured cars'],
   aircraft: ['Aircraft', 'Fighters, bombers, helicopters, transports and drones'],
@@ -45,6 +45,7 @@ let mode = MODES.map;
 const at = (n) => num(n) + (mode.unit === 'm' ? '' : ' ') + mode.unit;
 function setMode(m) {
   mode = m; scene.zones = m.zones; scene.unit = m.fmt; scene.setMode(m.scene);
+  document.body.classList.toggle('colour', m.scene !== 'tank');
   $('#distLabel').textContent = m.label;
 }
 scene.onframe = (labels, scale) => {
@@ -55,10 +56,10 @@ scene.onframe = (labels, scale) => {
     if (!l) return;
     if (el.textContent !== l.text) el.textContent = l.text;
     if (el.className !== l.cls) el.className = l.cls;
-    el.style.transform = `translate(${Math.round(l.x * scale)}px,${Math.round(l.y * scale)}px)${l.cls.includes('mid') ? ' translate(-50%,6px)' : ''}`;
+    el.style.transform = `translate(${Math.round(l.x * scale)}px,${Math.round(l.y * scale)}px)${l.cls.includes('mid') ? ' translate(-50%,6px)' : l.cls.includes('end') ? ' translateX(-100%)' : ''}`;
   });
   if (!round) return;
-  $('#dist').textContent = mode.fmt(scene.pos);
+  $('#dist').textContent = mode.fmt(scene.shown);
   const fact = $('.fact.wait'); // shown once we get there
   if (fact && mode.value(scene.pos) >= +fact.dataset.at) fact.classList.remove('wait');
 };
@@ -139,18 +140,25 @@ function ask() {
   round.began ??= Date.now();
   saveLive();
   hud();
-  show(`<div class="card"><p class="eyebrow">PROMPT ${i + 1} OF ${PER_ROUND}</p><h2>${esc(p.q)}</h2><p class="note">${esc(p.n || 'rarer answers advance further')}</p></div>
+  show(`<div class="card"><p class="eyebrow">PROMPT ${i + 1} OF ${PER_ROUND}</p><h2 class="prep">GET READY <b>3</b></h2><p class="note">${mode.ready}…</p></div>
     <form autocomplete="off"><div class="msg" role="status"></div><div class="clock" role="timer" aria-label="Seconds left">${SECONDS}</div>
     <input class="field" aria-label="Your answer" placeholder="stand by…" maxlength="80" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="go">
     <button class="go">FIRE</button><div class="bar"><i></i></div></form>`, true);
   const form = $('form'), input = $('.field'), msg = $('.msg'), clock = $('.clock'), bar = $('.bar i');
-  $('#live').textContent = `Prompt ${i + 1} of ${PER_ROUND}. ${p.q}. ${p.n || ''}`;
+  $('#live').textContent = `Prompt ${i + 1} of ${PER_ROUND}. Get ready.`;
+  // The question stays hidden until the clock starts.
+  const reveal = () => {
+    $('.card').innerHTML = `<p class="eyebrow">PROMPT ${i + 1} OF ${PER_ROUND}</p><h2>${esc(p.q)}</h2><p class="note">${esc(p.n || 'rarer answers advance further')}</p>`;
+    $('#live').textContent = `${p.q}. ${p.n || ''}`;
+    input.placeholder = 'type your answer'; msg.textContent = '';
+  };
   input.focus();
-  const opens = round.began + READ_MS, ends = opens + SECONDS * 1000;
+  const opens = round.began + READY_MS, ends = opens + SECONDS * 1000;
   let ready = false, last = SECONDS, offer = null; // offer: the "did you mean" on screen
   const step = () => {
     const now = Date.now();
-    if (!ready && now >= opens) { ready = true; input.placeholder = 'type your answer'; sound.go(); }
+    if (!ready && now >= opens) { ready = true; reveal(); sound.go(); }
+    const wait = $('.prep b'); if (wait) wait.textContent = Math.ceil((opens - now) / 1000);
     const left = Math.min(SECONDS, Math.max(0, (ends - now) / 1000)), s = Math.ceil(left);
     clock.textContent = s; clock.classList.toggle('low', s <= 5);
     bar.style.transform = `scaleX(${left / SECONDS})`;
@@ -164,7 +172,7 @@ function ask() {
     input.focus();
     const text = input.value.trim();
     if (!text) return;
-    if (!ready) { msg.textContent = 'hold fire… read the prompt'; return; }
+    if (!ready) { msg.textContent = 'hold fire… not yet'; return; }
     const found = findAnswer(text, p.items, data.entities) || (offer?.text === text && offer.item);
     if (found) return resolve(p, found);
     if (tooClever(text, p.q, known)) {
@@ -285,16 +293,16 @@ const pages = {
   settings: () => {
     panel(`<h1>SETTINGS</h1><label class="set">Sound<input type="checkbox" id="s1" ${settings.sound ? 'checked' : ''}></label>
       <label class="set">Reduce motion<input type="checkbox" id="s2" ${settings.still ? 'checked' : ''}></label>
-      <label class="set">Thermal view<select id="s3">${[['green', 'Green'], ['white', 'White hot'], ['black', 'Black hot']].map(([v, t]) => `<option value="${v}" ${settings.palette === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`);
+      <label class="set">Thermal view (tank)<select id="s3">${[['green', 'Green'], ['white', 'White hot'], ['black', 'Black hot']].map(([v, t]) => `<option value="${v}" ${settings.palette === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`);
     $('#s1').onchange = (e) => { settings.sound = e.target.checked; applySettings(); };
     $('#s2').onchange = (e) => { settings.still = e.target.checked; applySettings(); };
     $('#s3').onchange = (e) => { settings.palette = e.target.value; applySettings(); };
   },
-  how: () => panel(`<h1>HOW TO PLAY</h1><p>You get 7 prompts, such as “Name a British tank of the Second World War”. You have 3 seconds to read each one, then 25 seconds to answer.</p>
+  how: () => panel(`<h1>HOW TO PLAY</h1><p>You get 7 prompts, such as “Name a British tank of the Second World War”. You get 3 seconds to get ready. Then the prompt appears and you have 25 seconds to answer.</p>
     <p>Type one answer and press FIRE. Wrong answers cost nothing, so keep trying until time runs out. If you make a small spelling mistake, the game asks “Did you mean…?”. Tap the name, or press FIRE again, to accept it. The clock keeps running. Joke answers get a 🤡 TOO CLEVER and no points.</p>
     <h2>Rarer answers go further</h2><table>${[100, 85, 60, 30, 10].map((t) => `<tr class="t${t}"><td style="color:var(--t)">${EMOJI[t]} ${TIERS[t]}</td><td>${t} points</td></tr>`).join('')}</table>
     <p>A perfect round is 700 points. What the points do depends on the round:</p>
-    <table><tr><td>Daily, Unlimited, Archive</td><td>your tiny country gains 1,000 km² a point</td></tr><tr><td>Armour</td><td>a tank drives 10m a point</td></tr><tr><td>Aircraft</td><td>a jet flies 10 km a point</td></tr><tr><td>Ships</td><td>a destroyer sails 10 nautical miles a point</td></tr><tr><td>Equipment</td><td>a soldier runs 10m a point</td></tr></table><p>You pass true facts on the way.</p><p>Everyone gets the same daily advance, and a new one starts at midnight where you are.</p>`),
+    <table><tr><td>Daily, Unlimited, Archive</td><td>your tiny country gains 1,000 km² a point</td></tr><tr><td>Armour</td><td>a tank drives 10m a point</td></tr><tr><td>Aircraft</td><td>a jet climbs 100 feet a point</td></tr><tr><td>Ships</td><td>a destroyer sails 10 nautical miles a point</td></tr><tr><td>Equipment</td><td>a soldier walks 10m a point, through eight biomes</td></tr></table><p>You pass true facts on the way.</p><p>Everyone gets the same daily advance, and a new one starts at midnight where you are.</p>`),
   sources: () => panel(`<h1>SOURCES</h1><p>Accepted answers come from the category listings and article titles on English Wikipedia (${esc(data.source.dump)} copy). Every answer in your results links to its article, so you can check it.</p>
     <h2>How rarity is set</h2><p>Within each prompt, answers are ranked by how many times people opened their Wikipedia article in ${esc(data.source.views)}. The most-read answers score 10. The least-read one scores 100, or up to three if their numbers are very close. It measures how much people look something up, not how many players typed it.</p>
     <h2>Facts along the way</h2><p>Each was checked in December 2026. The list at the end of a round links to every source. The map’s countries are invented, but the sizes and facts are real.</p>
@@ -326,7 +334,7 @@ $('#soundBtn').onclick = () => { settings.sound = !settings.sound; applySettings
 applySettings();
 show('<div class="title"><h1 class="logo">MILITON</h1><p class="sub">WARMING UP…</p></div>');
 try {
-  const res = await fetch('data/game.json?v=3');
+  const res = await fetch('data/game.json?v=4');
   if (!res.ok) throw new Error(res.status);
   data = await res.json();
   known = new Set(data.entities.flatMap((e) => [key(e.t), ...e.a]));

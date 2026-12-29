@@ -1,5 +1,5 @@
-import { areaAt } from './map.js?v=3';
-// What each kind of round shows: its scene, its units, its zones and the facts along the way.
+import { areaAt } from './map.js?v=4';
+// What each kind of round shows: its scene, its units, its zones, its “get ready” line and the facts along the way.
 // A fact is [how far, text, Wikipedia article or web address]. Each was checked against that source in December 2026.
 const num = (n) => Math.round(n).toLocaleString('en-GB');
 const dist = (unit) => ({ label: 'DISTANCE', value: (pos) => pos, unit, fmt: (pos) => num(pos) + (unit === 'm' ? 'm' : ' ' + unit), gain: (points) => num(points * 10) + (unit === 'm' ? 'm' : ' ' + unit) });
@@ -7,7 +7,7 @@ const LAND = [[0, 'HOME DEPOT'], [1000, 'OPEN FIELDS'], [2000, 'RUINED TOWN'], [
 
 export const MODES = {
   armour: {
-    scene: 'tank', ...dist('m'), goal: 'the enemy HQ', zones: LAND,
+    scene: 'tank', ...dist('m'), goal: 'the enemy HQ', zones: LAND, ready: 'Crew, mount up',
     facts: [
       [90, 'Little Willie, built in 1915, was the first completed tank prototype. It survives at The Tank Museum in Bovington.', 'Little Willie'],
       [188, 'Germany’s Maus weighed about 188 tonnes. It is the heaviest fully enclosed armoured vehicle ever built.', 'Panzer VIII Maus'],
@@ -27,47 +27,58 @@ export const MODES = {
     ],
   },
   aircraft: {
-    scene: 'plane', ...dist('km'), goal: 'the enemy airbase',
-    zones: [[0, 'HOME AIRFIELD'], [1000, 'FARMLAND'], [2000, 'OPEN SEA'], [3000, 'FAR OCEAN'], [4000, 'HIGH PEAKS'], [5000, 'DESERT'], [6000, 'FRONT LINE'], [7000, 'ENEMY AIRBASE']],
+    scene: 'plane', label: 'ALTITUDE', value: (pos) => pos * 10, unit: 'ft', fmt: (pos) => num(pos * 10) + ' ft', gain: (points) => num(points * 100) + ' ft', goal: 'spy-plane height', ready: 'Cleared for take-off',
+    zones: [[0, 'LOW LEVEL'], [1000, 'AMONG THE CLOUDS'], [2000, 'CLIMBING'], [3000, 'BOMBER HEIGHT'], [4000, 'ABOVE THE CLOUDS'], [5000, 'FIGHTER CEILING'], [6000, 'THIN AIR'], [7000, 'SPY-PLANE HEIGHT']],
     facts: [
-      [10, 'The Wright brothers’ first powered flight went 37 metres, less than the wingspan of a Boeing 747.', 'Wright Flyer'],
-      [37, 'Louis Blériot flew about this far in 1909 to make the first aeroplane crossing of the English Channel.', 'https://airandspace.si.edu/stories/editorial/bleriots-cross-channel-flight'],
-      [370, 'Japan’s carriers were about this far from Oahu, 230 miles, when they launched the attack on Pearl Harbor.', 'https://www.nps.gov/articles/pearlattackww2.htm'],
-      [617, 'No. 617 Squadron, the Dam Busters, sent 19 Lancasters to attack German dams with bouncing bombs in 1943.', 'Operation Chastise'],
-      [1127, 'In 1947 Chuck Yeager broke the sound barrier in the Bell X-1 at Mach 1.06, about 1,127 km/h.', 'Bell X-1'],
-      [1200, 'About how far the USS Hornet was from Japan when 16 bombers took off for the Doolittle Raid of 1942.', 'Doolittle Raid'],
-      [1600, 'Israeli F-16s flew over 1,600 km to bomb an Iraqi nuclear reactor in 1981.', 'Operation Opera'],
-      [1955, 'The B-52 bomber has been in US Air Force service since 1955.', 'Boeing B-52 Stratofortress'],
-      [2400, 'At Taranto in 1940, 21 Swordfish biplanes made the first all-aircraft ship-to-ship naval attack.', 'Battle of Taranto'],
-      [3040, 'Alcock and Brown flew this far in 1919, the first non-stop Atlantic flight. They landed in an Irish bog.', 'Transatlantic flight of Alcock and Brown'],
-      [3701, 'In 1990 an SR-71 Blackbird crossed the United States, 3,701 km, in 64 minutes and 20 seconds.', 'Lockheed SR-71 Blackbird'],
-      [4000, 'Israeli transport planes flew over 4,000 km to Entebbe in Uganda in 1976 and rescued 102 hostages.', 'Entebbe raid'],
-      [5571, 'An SR-71 flew this far, New York to London, in under 1 hour 55 minutes in 1974.', 'Lockheed SR-71 Blackbird'],
-      [5800, 'Charles Lindbergh flew this far alone in 1927, from New York to Paris, in 33 and a half hours.', 'Spirit of St. Louis'],
-      [6100, 'About how far Vulcan bombers flew to raid the Falklands in 1982. Then they flew back: 16 hours in all.', 'Operation Black Buck'],
+      [60, 'The Dam Busters dropped their bouncing bombs from just 60 feet above the water in 1943.', 'Operation Chastise'],
+      [1480, 'Germany’s Stuka dive bomber usually let go of its bomb no lower than this, then pulled out of the dive by itself.', 'Junkers Ju 87'],
+      [1900, 'The atomic bomb dropped on Hiroshima in 1945 went off about this high above the city.', 'Little Boy'],
+      [3000, 'In a HALO jump, paratroopers leap from very high up but may not open their parachutes until about here.', 'High-altitude military parachuting'],
+      [5000, 'US B-29s bombed Tokyo from between 5,000 and 7,000 feet on the night of 9–10 March 1945.', 'Bombing of Tokyo (10 March 1945)'],
+      [10000, 'Zeppelins often raided from about this high in the First World War. Early fighters struggled to reach them.', 'Zeppelin'],
+      [12000, 'Above here, Britain’s Sopwith Camel was outclassed by the latest German fighters of 1918.', 'Sopwith Camel'],
+      [16400, 'The highest a German Gotha G.IV bomber of the First World War could fly.', 'Gotha G.IV'],
+      [18000, 'The best height for dropping the 21-foot-long Tallboy bomb. It then hit the ground at about 750 mph.', 'Tallboy (bomb)'],
+      [20000, 'The service ceiling of the AH-64 Apache attack helicopter.', 'Boeing AH-64 Apache'],
+      [21400, 'The service ceiling of the Lancaster, Britain’s famous Second World War heavy bomber.', 'Avro Lancaster'],
+      [31060, 'The B-29 Enola Gay was flying this high when it dropped the atomic bomb on Hiroshima.', 'Enola Gay'],
+      [35000, 'Parachutists who jump from here face air at about −45°C and can get frostbite.', 'High-altitude military parachuting'],
+      [38100, 'An F-15 fired a missile into space from this height. The missile climbed to 345 miles.', 'McDonnell Douglas F-15 Eagle'],
+      [41900, 'The service ceiling of the P-51 Mustang, the American fighter that escorted bombers over Germany.', 'North American P-51 Mustang'],
+      [50000, 'The service ceiling of both the B-52 bomber and the B-2 stealth bomber.', 'Boeing B-52 Stratofortress'],
+      [51550, 'A Spitfire climbed this high on a weather flight, then fell into an uncontrollable dive. The pilot survived.', 'Supermarine Spitfire'],
+      [56000, 'The service ceiling of Britain’s Vulcan bomber.', 'Avro Vulcan'],
+      [60000, 'A Chinese balloon crossed the United States about this high in 2023. An F-22 shot it down off the coast.', '2023 Chinese balloon incident'],
+      [65000, 'The service ceiling of the F-15 Eagle and the F-22 Raptor.', 'Lockheed Martin F-22 Raptor'],
+      [70000, 'U-2 spy planes work above here. The pilot wears a pressurised space suit.', 'Lockheed U-2'],
     ],
   },
   ships: {
-    scene: 'ship', ...dist('nmi'), goal: 'the enemy harbour',
-    zones: [[0, 'HOME PORT'], [1000, 'COASTAL WATERS'], [2000, 'OPEN OCEAN'], [3000, 'ICE FIELD'], [4000, 'STORM BELT'], [5000, 'ISLAND CHAIN'], [6000, 'MINEFIELD'], [7000, 'ENEMY HARBOUR']],
+    scene: 'ship', ...dist('nmi'), goal: 'the enemy harbour', ready: 'All hands to stations',
+    zones: [[0, 'HOME PORT'], [1000, 'COASTAL WATERS'], [2000, 'OPEN OCEAN'], [3000, 'ICE FIELD'], [4000, 'ROUGH SEAS'], [5000, 'ISLAND CHAIN'], [6000, 'MINEFIELD'], [7000, 'ENEMY HARBOUR']],
     facts: [
       [13, 'HMS Warspite hit a moving Italian battleship from about this far, 26,000 yards, in 1940.', 'https://www.guinnessworldrecords.com/world-records/longest-range-hit-by-a-ships-gun'],
       [18, 'The width of the Strait of Dover. In 1940 over 800 vessels brought 338,226 soldiers back from Dunkirk.', 'Dunkirk evacuation'],
-      [180, 'HMS Victory, in service since 1778, is the world’s oldest naval vessel still in commission.', 'HMS Victory'],
+      [52, 'HMAS Sydney was this far off when a radio station spotted the raider Emden in 1914. She raced over and beat her.', 'SMS Emden'],
+      [80, 'As far as a German Type VII U-boat could creep underwater on its batteries, at walking pace.', 'Type VII submarine'],
+      [200, 'In 1982 Britain declared a zone this wide around the Falklands. Any ship inside could be attacked.', 'Falklands War'],
       [300, 'The battleship Bismarck sank about this far west of Brest, in France, in May 1941.', 'Last battle of Bismarck'],
-      [550, 'HMS Dreadnought is the only battleship confirmed to have sunk a submarine. She rammed it in 1915.', 'HMS Dreadnought (1906)'],
-      [792, 'An Iowa-class battleship could cover this much sea in a single day at its top speed of 33 knots.', 'Iowa-class battleship'],
-      [1500, 'The first submerged trip round the world was made in 1960 by the nuclear submarine USS Triton.', 'USS Triton (SSRN-586)'],
-      [1958, 'On 3 August 1958 USS Nautilus became the first submarine to pass under the North Pole.', 'Operation Sunshine (USS Nautilus)'],
+      [792, 'An Iowa-class battleship could cover this distance in a single day at its top speed of 33 knots.', 'Iowa-class battleship'],
+      [1350, 'The range of the nuclear version of the Tomahawk missile, made to be fired from ships and submarines.', 'Tomahawk missile'],
+      [1590, 'How far USS Nautilus travelled under the Arctic ice in 96 hours in 1958, passing the North Pole on the way.', 'USS Nautilus (SSN-571)'],
       [2150, 'USS Indianapolis averaged 29 knots for 74½ hours from San Francisco to Pearl Harbor in 1945: about this far.', 'USS Indianapolis (CA-35)'],
-      [3000, 'From 1907 to 1909 the “Great White Fleet” of 16 US battleships sailed right round the world.', 'Great White Fleet'],
-      [3770, 'The deepest wreck ever found, USS Samuel B. Roberts, lies 3,770 fathoms down: 6,895 metres.', 'USS Samuel B. Roberts (DE-413)'],
-      [4800, 'Russia’s fleet sailed 18,000 nautical miles from the Baltic in 1904–05, then was crushed at Tsushima.', 'Battle of Tsushima'],
+      [3500, 'The range of a Flower-class corvette, the small ship that guarded Atlantic convoys, at 12 knots.', 'Flower-class corvette'],
+      [3760, 'The German raider Emden could steam this far on a full load of coal, at 12 knots.', 'SMS Emden'],
+      [4400, 'The range of an American Arleigh Burke-class destroyer at 20 knots.', 'Arleigh Burke-class destroyer'],
+      [5500, 'The range of a Fletcher-class destroyer, the American workhorse of the Second World War, at 15 knots.', 'Fletcher-class destroyer'],
+      [6220, 'A Trident II missile with a light load can fly about this far from its submarine.', 'UGM-133 Trident II'],
       [6600, 'In 1898 the battleship USS Oregon steamed over twice this far round South America in 66 days.', 'USS Oregon (BB-3)'],
+      [7000, 'Britain’s Type 45 destroyers can sail this far at 18 knots without refuelling.', 'Type 45 destroyer'],
     ],
   },
   equipment: {
-    scene: 'soldier', ...dist('m'), goal: 'the enemy HQ', zones: LAND,
+    scene: 'soldier', ...dist('m'), goal: 'the enemy HQ', ready: 'Check your kit',
+    zones: [[0, 'GRASSLAND'], [1000, 'AUTUMN FOREST'], [2000, 'DESERT'], [3000, 'JUNGLE'], [4000, 'SWAMP'], [5000, 'MOUNTAINS'], [6000, 'SNOWFIELDS'], [7000, 'ENEMY HQ']],
     facts: [
       [60, 'The bazooka was named after a comedian’s home-made musical instrument, because the two looked alike.', 'Bazooka'],
       [105, 'Britain’s PIAT anti-tank weapon had to be fired from about this close: 115 yards.', 'PIAT'],
@@ -87,7 +98,7 @@ export const MODES = {
     ],
   },
   map: {
-    scene: 'map', label: 'TERRITORY', value: areaAt, unit: 'km²', fmt: (pos) => num(areaAt(pos)) + ' km²', gain: (points) => num(points * 1000) + ' km²', goal: 'the whole continent',
+    scene: 'map', label: 'TERRITORY', value: areaAt, unit: 'km²', fmt: (pos) => num(areaAt(pos)) + ' km²', gain: (points) => num(points * 1000) + ' km²', goal: 'the whole continent', ready: 'Awaiting orders',
     zones: [[0, 'TINY STATE'], [500, 'SMALL COUNTRY'], [1500, 'RISING POWER'], [2800, 'REGIONAL POWER'], [4000, 'MAJOR POWER'], [5200, 'GREAT POWER'], [6400, 'NEAR-TOTAL CONTROL'], [7000, 'WHOLE CONTINENT']],
     facts: [
       [316, 'You start the size of Malta. The whole island was awarded the George Cross in 1942 for holding out under siege.', 'Malta'],
