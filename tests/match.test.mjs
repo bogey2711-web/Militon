@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { key, distance, findAnswer, suggest } from '../js/match.js';
+import { key, distance, findAnswer, suggest, tooClever } from '../js/match.js';
+import { MODES, zoneAt, factsBetween } from '../js/modes.js';
 
 const data = JSON.parse(fs.readFileSync(new URL('../data/game.json', import.meta.url)));
 const known = new Set(data.entities.flatMap((e) => [key(e.t), ...e.a]));
@@ -59,4 +60,24 @@ test('each day has 7 different prompts in the right mix, and 20 days use all 140
     assert.deepEqual([n.armour, n.aircraft, n.ships, n.equipment], [2, 2, 2, 1]);
   }
   assert.equal(new Set(data.schedule.slice(0, 20).flat()).size, 140);
+});
+
+// [prompt, typed, whether it is a joke or edge answer]
+const jokes = [['armour-mbt', 'fish tank', true], ['armour-mbt', 'a battle tank', true], ['armour-mbt', 'Tanks', true], ['aircraft-ww2-uk-ftr', 'X-Wing', true], ['ships-bb-de', 'rubber duck', true], ['equipment-sword', 'light saber', true],
+  ['armour-mbt', 'tiger', false], ['armour-mbt', 'qqqqqqqq', false], ['ships-bb-de', 'yamato', false], ['armour-mbt', '   ', false]];
+for (const [id, typed, want] of jokes) test(`${id}: "${typed}" ${want ? 'is' : 'is not'} too clever`, () => { assert.equal(ask(id, typed), null); assert.equal(tooClever(typed, prompt(id).q, known), want); });
+
+test('facts are in order, within reach, short enough for a phone, and have a source', () => {
+  for (const [name, m] of Object.entries(MODES)) {
+    const at = m.facts.map((f) => f[0]);
+    assert.deepEqual(at, [...at].sort((a, b) => a - b), name);
+    assert.ok(at[0] <= m.value(100) && at.at(-1) <= m.value(7000), name);
+    for (const f of m.facts) { assert.ok(f[1].length <= 135, `${f[1].length}: ${f[1]}`); assert.ok(f[2], f[1]); }
+    assert.equal(factsBetween(m, 0, 7000).length, m.facts.length);
+    assert.equal(factsBetween(m, 0, 0).length, 0);
+    assert.equal(factsBetween(m, 0, 3000).length + factsBetween(m, 3000, 7000).length, m.facts.length);
+    assert.equal(zoneAt(m, 7000), m.zones.at(-1)[1]);
+  }
+  assert.equal(MODES.map.fmt(0), '316 km²');
+  assert.equal(MODES.map.fmt(7000), '700,316 km²');
 });

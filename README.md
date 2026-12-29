@@ -1,8 +1,9 @@
 # Militon
 
 A free daily trivia game about armoured vehicles, aircraft, ships and military equipment, in the style of
-[Krillion](https://krillion.io/). Seven prompts, 25 seconds each. The rarer your answer, the further your tank
-advances towards the enemy HQ. It is an unofficial fan game, not connected to Krillion.
+[Krillion](https://krillion.io/). Seven prompts, 25 seconds each. The rarer your answer, the
+further you advance. In a mixed round a tiny country spreads across a contour map; in a category round a tank, jet,
+destroyer or soldier moves forward, with a different action for each rarity. It is an unofficial fan game, not connected to Krillion.
 
 ## Turn on GitHub Pages
 
@@ -30,9 +31,14 @@ Titles and short descriptions are from Wikipedia, under
 | Path | What it is |
 |---|---|
 | `js/app.js` | Screens, rounds, scoring, saved results |
-| `js/scene.js` | The thermal battlefield. `play` and `step` run what the tank does at each score |
-| `js/match.js` | Decides whether a typed answer counts |
+| `js/scene.js` | The canvas, shared drawing tools, the battlefield and the tank |
+| `js/plane.js`, `js/ship.js`, `js/soldier.js`, `js/map.js` | The other scenes. Each lists at the top what happens at every score |
+| `js/modes.js` | Units, zones and facts for each kind of round, with a source for every fact |
+| `js/match.js` | Decides whether a typed answer counts. `JOKES` lists the "Too Clever" answers |
 | `data/game.json` | Prompts, answers and the daily running order (generated) |
 | `tools/` | Rebuilds `data/game.json` from Wikimedia dump files |
+
+When you change a script or the data, raise the `?v=` number everywhere it appears, so browsers fetch the new files together.
+The figure for land held by Russia in Ukraine in `js/modes.js` is from December 2026 and will need updating.
 
 Run the checks with `npm test`.

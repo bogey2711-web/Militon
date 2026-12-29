@@ -80,3 +80,28 @@ export function suggest(input, items, entities, known) {
   }
   return best;
 }
+
+// Joke and edge answers, which get a "Too Clever" instead of a plain miss.
+const JOKES = new Set(`x wing,y wing,a wing,tie fighter,tie bomber,millennium falcon,death star,star destroyer,imperial star destroyer,at at,at st,landspeeder,podracer,lightsaber,light saber,lightsabre,blaster,
+starship enterprise,uss enterprise ncc 1701,klingon bird of prey,phaser,photon torpedo,tardis,sonic screwdriver,delorean,batmobile,batwing,batplane,batpod,tumbler,batarang,invisible jet,quinjet,helicarrier,iron man,iron man suit,captain americas shield,mjolnir,thors hammer,infinity gauntlet,
+thunderbird 1,thunderbird 2,thunderbirds,thomas the tank engine,thomas the tank,yellow submarine,boaty mcboatface,black pearl,jolly roger,nautilus from 20000 leagues,uss boaty mcboatface,noahs ark,love boat,ss minnow,gilligans boat,flying dutchman,going merry,thousand sunny,
+gundam,metal gear,metal gear rex,mecha,megazord,optimus prime,megatron,starscream,transformer,transformers,godzilla,mechagodzilla,scorpion tank,halo warthog,master chief,spartan laser,energy sword,bfg,bfg 9000,portal gun,gravity gun,ray gun,wunderwaffe,golden gun,diamond sword,wooden sword,creeper,tnt minecraft,pickaxe,rocket jump,holy hand grenade,holy hand grenade of antioch,excalibur,master sword,buster sword,keyblade,
+fish tank,septic tank,water tank,petrol tank,gas tank,fuel tank,oil tank,think tank,shark tank,tank top,drunk tank,oxygen tank,toilet tank,toy tank,remote control tank,rc tank,cardboard tank,tank man,sherman williams,abraham lincoln,
+paper plane,paper aeroplane,paper airplane,toy plane,jet pack,jetpack,magic carpet,flying carpet,broomstick,nimbus 2000,witchs broom,kite,balloon,party balloon,frisbee,boomerang,bird,pigeon,seagull,goose,duck,eagle eyed,superman,ufo,flying saucer,santas sleigh,santa,sleigh,flying car,flying pig,dragon,
+rubber duck,rubber dinghy,rubber ducky,bathtub,bath tub,toy boat,paper boat,gravy boat,banana boat,pedalo,swan boat,dream boat,dreamboat,friendship,relationship,relation ship,ownership,leadership,championship,spaceship,space ship,submarine sandwich,sub sandwich,subway,starship troopers,shark,whale,dolphin,
+water pistol,water gun,squirt gun,super soaker,nerf gun,nerf blaster,potato gun,spud gun,bb gun,pop gun,finger gun,finger guns,glue gun,nail gun,staple gun,heat gun,t shirt cannon,tshirt cannon,confetti cannon,snowball,pillow,spoon,wooden spoon,fork,banana,rolling pin,frying pan,saucepan,umbrella,toothpick,stapler,pen,sarcasm,words,harsh language,love,friendship is magic,fists,fist,my fists,bare hands,my bare hands,guns biceps,biceps,teeth,feet,stick,big stick,pointy stick,sharp stick,rock,stone,brick,lego,lego brick,mums slipper,moms slipper,slipper,flip flop,chancla,pineapple on pizza,sharks with lasers,
+your mum,your mom,ur mum,ur mom,yo mama,my mum,my mom,my ex,my ex wife,my ex husband,my wife,my husband,my dad,your dad,your face,deez nuts,ligma,69,420,67,6 7,nice,lol,lmao,haha,poo,poop,fart,bum,butt,
+idk,i dont know,i dunno,dunno,dont know,no idea,no clue,not a clue,nothing,none,nope,pass,skip,help,hello,test,asdf,qwerty,something,anything,a big one,big one,the big one,small one,the small one,a good one,a bad one,the best one,the other one,that one,one,yes,no,
+google,chatgpt,claude,siri,alexa,ai,wikipedia,krillion,militon,krill`.split(',').map((s) => key(s.trim())));
+/**
+ * True for a joke or edge answer: something from the list above, or only words lifted from the
+ * prompt itself ("battle tank"). Call it after findAnswer, so a real answer always counts.
+ */
+export function tooClever(input, question, known) {
+  const words = input.toLowerCase().replace(/['’‘]/g, '').replace(/[^a-z0-9\u00c0-\u024f]+/g, ' ').trim().split(' ').filter((w, i, all) => all.length === 1 || !['a', 'an', 'the', 'some'].includes(w));
+  if (!words[0]) return false;
+  const stem = (w) => (w.length > 3 ? w.replace(/s$/, '') : w), asked = new Set(question.toLowerCase().replace(/[^a-z0-9\u00c0-\u024f]+/g, ' ').split(' ').map(stem));
+  if (words.some((w) => w.length > 2) && words.every((w) => asked.has(stem(w)))) return true;
+  const k = key(words.join(' '));
+  return JOKES.has(k) && !known.has(k);
+}

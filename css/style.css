@@ -93,3 +93,15 @@ dialog .small{display:block;width:100%;text-align:left;margin-top:8px}
 
 /* Phones held sideways: keep the result card clear of the tank */
 @media (max-height:480px) and (orientation:landscape){.play .hit{margin-top:calc(max(8px,env(safe-area-inset-top)) + 28px)}.hit p:not(.note){display:none}.hit h2{margin:0;font-size:1.3rem}}
+
+/* map names, facts and joke answers */
+#marks .mid{letter-spacing:2px;font-size:17px}#marks .foe{color:var(--fire)}
+.fact{margin:auto 0 10px;background:var(--bg);border-left:4px solid var(--warn);padding:8px 12px;font-size:19px;line-height:1.2;transition:opacity .4s}
+.fact b{display:block;font-weight:400;color:var(--warn);letter-spacing:1px}
+.fact.wait{opacity:0}
+.fact+.next{margin-top:0}
+.facts{list-style:none;margin:0;padding:0}.facts li{border-top:1px solid var(--line);padding:8px 0}.facts b{font-weight:400;color:var(--warn)}
+.clever{font-weight:400;color:#ff9f43;letter-spacing:1px;margin-right:4px}
+@media (max-height:700px){.hit .togo{display:none}}
+@media (max-height:480px) and (orientation:landscape){.play .next{margin-top:auto;align-self:flex-end;width:200px;font-size:22px}
+.play .fact{position:absolute;left:12px;right:224px;bottom:max(12px,env(safe-area-inset-bottom));margin:0;font-size:17px;padding:5px 10px}}

@@ -1,6 +1,7 @@
-import { findAnswer, suggest, key } from './match.js?v=2';
-import { Scene, GOAL, ZONES, zoneAt } from './scene.js';
-import { sound } from './sound.js';
+import { findAnswer, suggest, tooClever, key } from './match.js?v=3';
+import { Scene, GOAL } from './scene.js?v=3';
+import { MODES, modeOf, zoneAt, factsBetween } from './modes.js?v=3';
+import { sound } from './sound.js?v=3';
 
 const SECONDS = 25, READ_MS = 3000, PER_ROUND = 7;
 const CATS = {
@@ -17,6 +18,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const num = (n) => n.toLocaleString('en-GB');
 const wiki = (t) => 'https://en.wikipedia.org/wiki/' + encodeURIComponent(t.replace(/ /g, '_'));
 const link = (e) => `<a href="${esc(wiki(e.t))}" target="_blank" rel="noopener">${esc(e.t)}</a>`;
+const source = (s) => `<a href="${esc(s.startsWith('https:') ? s : wiki(s))}" target="_blank" rel="noopener">source</a>`;
 
 // ---- saved data (this browser only) ----
 const store = {
@@ -38,18 +40,27 @@ const promptById = (id) => data.prompts.find((p) => p.id === id);
 
 // ---- scene labels ----
 const marks = $('#marks');
-const labels = [...ZONES.map(([m, t]) => [m + 60, t, 'zone']), ...Array.from({ length: 15 }, (_, i) => [i * 500, i * 500 + 'm', ''])].map(([m, t, c]) => {
-  const el = document.createElement('span');
-  el.textContent = t; el.className = c; marks.append(el);
-  return { m, el, c };
-});
-scene.onframe = (toX, ground, scale) => {
-  for (const { m, el, c } of labels) {
-    const x = toX(m) * scale, on = x > -200 && x < innerWidth;
-    el.style.display = on ? '' : 'none';
-    if (on) el.style.transform = `translate(${Math.round(x + (c ? 0 : 5))}px,${Math.round(ground + (c ? 42 : 21))}px)`;
-  }
-  if (round) $('#dist').textContent = num(Math.round(scene.pos)) + 'm';
+const spans = []; // reused from frame to frame
+let mode = MODES.map;
+const at = (n) => num(n) + (mode.unit === 'm' ? '' : ' ') + mode.unit;
+function setMode(m) {
+  mode = m; scene.zones = m.zones; scene.unit = m.fmt; scene.setMode(m.scene);
+  $('#distLabel').textContent = m.label;
+}
+scene.onframe = (labels, scale) => {
+  while (spans.length < labels.length) spans.push(marks.appendChild(document.createElement('span')));
+  spans.forEach((el, i) => {
+    const l = labels[i];
+    el.style.display = l ? '' : 'none';
+    if (!l) return;
+    if (el.textContent !== l.text) el.textContent = l.text;
+    if (el.className !== l.cls) el.className = l.cls;
+    el.style.transform = `translate(${Math.round(l.x * scale)}px,${Math.round(l.y * scale)}px)${l.cls.includes('mid') ? ' translate(-50%,6px)' : ''}`;
+  });
+  if (!round) return;
+  $('#dist').textContent = mode.fmt(scene.pos);
+  const fact = $('.fact.wait'); // shown once we get there
+  if (fact && mode.value(scene.pos) >= +fact.dataset.at) fact.classList.remove('wait');
 };
 
 scene.onsound = (name) => sound[name]();
@@ -76,7 +87,7 @@ const panel = (html, buttons = '<button class="big" data-go="home">BACK TO BASE<
 
 // ---- home ----
 function home() {
-  round = null; scene.reset(0);
+  round = null; setMode(MODES.map);
   const n = today(), saved = store.get('daily', {})[n], live = store.get('live.daily', null);
   const label = saved ? 'VIEW TODAY’S RESULT' : live?.day === n ? '▶ RESUME ADVANCE ▶' : '▶ BEGIN ADVANCE ▶';
   show(`<div class="title"><h1 class="logo">MILITON</h1><p class="sub">THE DAILY ADVANCE</p>
@@ -99,15 +110,15 @@ function start(mode, opt = {}) {
   let ids;
   if (mode === 'daily' || mode === 'archive') {
     const done = store.get(mode, {})[opt.day];
-    if (done && !opt.again) { round = { mode, day: opt.day, ...done }; return finish(true); }
+    if (done && !opt.again) { round = { mode, day: opt.day, ...done }; setMode(modeOf(round)); return finish(true); }
     const live = store.get('live.' + mode, null);
-    if (live?.day === opt.day) { round = live; scene.reset(total() * 10); return ask(); }
+    if (live?.day === opt.day) { round = live; setMode(modeOf(round)); scene.reset(total() * 10); return ask(); }
     ids = dailyIds(opt.day);
   } else if (mode === 'category') ids = pick(inCat(opt.cat), PER_ROUND).map((p) => p.id);
   else ids = [...pick(inCat('armour'), 2), ...pick(inCat('aircraft'), 2), ...pick(inCat('ships'), 2), ...pick(inCat('equipment'), 1)].sort(() => Math.random() - 0.5).map((p) => p.id);
   if (mode === 'category' || mode === 'unlimited') store.set('seen', [...ids, ...store.get('seen', []).filter((id) => !ids.includes(id))].slice(0, 60));
   round = { mode, day: opt.day, cat: opt.cat, ids, answers: [] };
-  scene.reset(0);
+  setMode(modeOf(round));
   ask();
 }
 const total = () => round.answers.reduce((s, a) => s + a.p, 0);
@@ -156,6 +167,12 @@ function ask() {
     if (!ready) { msg.textContent = 'hold fire… read the prompt'; return; }
     const found = findAnswer(text, p.items, data.entities) || (offer?.text === text && offer.item);
     if (found) return resolve(p, found);
+    if (tooClever(text, p.q, known)) {
+      offer = null;
+      msg.innerHTML = `<b class="clever">🤡 TOO CLEVER</b> “${esc(text)}”? nice try, but it doesn’t count`;
+      input.select(); sound.honk();
+      return;
+    }
     const item = suggest(text, p.items, data.entities, known);
     offer = item && { text, item };
     if (item) {
@@ -171,32 +188,34 @@ function ask() {
 
 function resolve(p, item) {
   clearInterval(tick);
-  const points = item ? item[1] : 0;
+  const points = item ? item[1] : 0, from = total() * 10;
   round.answers.push({ p: points, e: item ? data.entities[item[0]].t : null });
   delete round.began;
   saveLive();
   hud();
   const e = item && data.entities[item[0]];
+  const to = total() * 10, fact = factsBetween(mode, from, to).at(-1), left = GOAL - to;
   const best = !item && data.entities[p.items.reduce((a, b) => (data.entities[b[0]].v > data.entities[a[0]].v ? b : a))[0]];
   show(`<div class="hit t${points}"><div class="badge">${TIERS[points]}${item ? ` · +${points}` : ''}</div>
     <h2>${item ? esc(e.t) : 'Out of time'}</h2>
-    ${item ? `${e.d ? `<p>${esc(e.d)}</p>` : ''}<p class="note">+${num(points * 10)}m · ${link(e)} on Wikipedia</p><p class="note">${num(GOAL - total() * 10)}m to the enemy HQ</p>` : `<p>One answer was ${link(best)}.</p>`}</div>
+    ${item ? `${e.d ? `<p>${esc(e.d)}</p>` : ''}<p class="note">+${mode.gain(points)} · <a href="${esc(wiki(e.t))}" target="_blank" rel="noopener">read on Wikipedia</a></p><p class="note togo">${left ? `${mode.gain(left / 10)} more for ${mode.goal}` : `You reached ${mode.goal}`}</p>` : `<p>One answer was ${link(best)}.</p>`}</div>
+    ${fact ? `<p class="fact wait" data-at="${fact[0]}"><b>${mode === MODES.map ? 'YOUR LAND PASSED' : 'YOU PASSED'} ${at(fact[0])}</b> ${esc(fact[1])}</p>` : ''}
     <button class="big next">${round.answers.length < PER_ROUND ? 'NEXT PROMPT ▶' : 'SEE RESULT ▶'}</button>`, true);
-  $('#live').textContent = item ? `${e.t}. ${TIERS[points]}. ${points} points.` : 'Out of time. No points.';
+  $('#live').textContent = item ? `${e.t}. ${TIERS[points]}. ${points} points. ${fact ? fact[1] : ''}` : 'Out of time. No points.';
   sound.score(points);
-  scene.play(points, total() * 10);
+  scene.play(points, to);
   const next = $('.next');
   next.onclick = ask;
   setTimeout(() => next.isConnected && next.focus({ preventScroll: true }), 350); // so a held Enter key does not skip the result
 }
 
 function finish(replay = false) {
-  const score = total(), { mode, day } = round;
+  const score = total(), { mode: kind, day } = round;
   if (!replay) {
-    if (mode === 'daily' || mode === 'archive') {
-      const all = store.get(mode, {});
+    if (kind === 'daily' || kind === 'archive') {
+      const all = store.get(kind, {});
       if (!all[day] || total() > all[day].answers.reduce((s, a) => s + a.p, 0)) all[day] = { ids: round.ids, answers: round.answers };
-      store.set(mode, all); store.set('live.' + mode, null);
+      store.set(kind, all); store.set('live.' + kind, null);
     }
     const st = store.get('stats', { rounds: 0, points: 0, best: 0, tiers: {} });
     st.rounds++; st.points += score; st.best = Math.max(st.best, score);
@@ -205,18 +224,19 @@ function finish(replay = false) {
     sound.end();
   }
   if (replay) scene.reset(score * 10); else scene.settle();
-  const name = mode === 'daily' || mode === 'archive' ? `ADVANCE #${day}` : mode === 'category' ? CATS[round.cat][0].toUpperCase() + ' ROUND' : 'UNLIMITED';
-  const again = mode === 'daily' ? '<button class="small" data-go="unlimited">UNLIMITED ∞</button>' : '<button class="small" id="again">PLAY AGAIN</button>';
-  panel(`<h1>${name}</h1><div class="total">${num(score * 10)}m</div><p>${score} of 700 points · reached <b>${zoneAt(score * 10)}</b></p>
+  const name = kind === 'daily' || kind === 'archive' ? `ADVANCE #${day}` : kind === 'category' ? CATS[round.cat][0].toUpperCase() + ' ROUND' : 'UNLIMITED';
+  const passed = factsBetween(mode, 0, score * 10);
+  const again = kind === 'daily' ? '<button class="small" data-go="unlimited">UNLIMITED ∞</button>' : '<button class="small" id="again">PLAY AGAIN</button>';
+  panel(`<h1>${name}</h1><div class="total">${mode.fmt(score * 10)}</div><p>${score} of 700 points · reached <b>${zoneAt(mode, score * 10)}</b></p>
     <div class="grid" role="img" aria-label="${round.answers.map((a) => TIERS[a.p]).join(', ')}">${round.answers.map((a) => EMOJI[a.p]).join('')}</div>
     <p class="note">Open a prompt to see every accepted answer, with sources.</p>
     ${round.ids.map((id, i) => {
       const p = promptById(id), a = round.answers[i];
       return `<details class="res t${a.p}" data-id="${id}"><summary><span class="q">${esc(p.q)}</span><span>${a.e ? esc(a.e) : 'No answer'}</span><span class="p">+${a.p}</span></summary><div class="all"></div></details>`;
-    }).join('')}`,
+    }).join('')}${passed.length ? `<h2>Facts you passed</h2><ul class="facts">${passed.map(([km, t, src]) => `<li><b>${at(km)}</b> ${esc(t)} ${source(src)}</li>`).join('')}</ul>` : ''}`,
   `${again}<button class="small" id="share">SHARE</button><button class="small" data-go="home">HOME</button>`);
   for (const d of document.querySelectorAll('.res')) d.ontoggle = () => { if (d.open && !$('.all', d).innerHTML) $('.all', d).innerHTML = allAnswers(promptById(d.dataset.id)); };
-  $('#share').onclick = (ev) => share(ev.target, `Militon ${mode === 'daily' || mode === 'archive' ? '#' + day : '(' + name.toLowerCase() + ')'}\n${round.answers.map((a) => EMOJI[a.p]).join('')}\n${num(score * 10)}m · ${score}/700 · ${zoneAt(score * 10)}\n${location.origin}${location.pathname}`);
+  $('#share').onclick = (ev) => share(ev.target, `Militon ${kind === 'daily' || kind === 'archive' ? '#' + day : '(' + name.toLowerCase() + ')'}\n${round.answers.map((a) => EMOJI[a.p]).join('')}\n${mode.fmt(score * 10)} · ${score}/700 · ${zoneAt(mode, score * 10)}\n${location.origin}${location.pathname}`);
   const cur = { ...round };
   if ($('#again')) $('#again').onclick = () => start(cur.mode, { day: cur.day, cat: cur.cat, again: true });
 }
@@ -251,7 +271,7 @@ const pages = {
     const items = [];
     for (let d = n - 1; d >= 1; d--) {
       const r = done[d] || daily[d], s = r && r.answers.reduce((x, a) => x + a.p, 0);
-      items.push(`<button class="small" data-day="${d}"><span>#${d}<br><span class="note">${showDate(d)}</span></span><span>${r ? num(s * 10) + 'm' : '▶'}</span></button>`);
+      items.push(`<button class="small" data-day="${d}"><span>#${d}<br><span class="note">${showDate(d)}</span></span><span>${r ? s + ' pts' : '▶'}</span></button>`);
     }
     panel(`<h1>ARCHIVE</h1>${items.length ? `<div class="list">${items.join('')}</div>` : '<p>No past advances yet. Today is the first. Come back tomorrow to replay it here.</p>'}`);
   },
@@ -259,7 +279,7 @@ const pages = {
     const s = store.get('stats', { rounds: 0, points: 0, best: 0, tiers: {} }), daily = store.get('daily', {});
     let streak = 0, d = today(); if (!daily[d]) d--;
     while (daily[d]) { streak++; d--; }
-    panel(`<h1>SERVICE RECORD</h1><table><tr><td>Rounds finished</td><td>${s.rounds}</td></tr><tr><td>Daily streak</td><td>${streak}</td></tr><tr><td>Best advance</td><td>${num(s.best * 10)}m</td></tr><tr><td>Average advance</td><td>${s.rounds ? num(Math.round(s.points / s.rounds) * 10) : 0}m</td></tr>
+    panel(`<h1>SERVICE RECORD</h1><table><tr><td>Rounds finished</td><td>${s.rounds}</td></tr><tr><td>Daily streak</td><td>${streak}</td></tr><tr><td>Best score</td><td>${num(s.best)} pts</td></tr><tr><td>Average score</td><td>${s.rounds ? num(Math.round(s.points / s.rounds)) : 0} pts</td></tr>
       ${[100, 85, 60, 30, 10, 0].map((t) => `<tr class="t${t}"><td style="color:var(--t)">${TIERS[t]}</td><td>${s.tiers[t] || 0}</td></tr>`).join('')}</table><p class="note">Saved in this browser only.</p>`);
   },
   settings: () => {
@@ -271,11 +291,13 @@ const pages = {
     $('#s3').onchange = (e) => { settings.palette = e.target.value; applySettings(); };
   },
   how: () => panel(`<h1>HOW TO PLAY</h1><p>You get 7 prompts, such as “Name a British tank of the Second World War”. You have 3 seconds to read each one, then 25 seconds to answer.</p>
-    <p>Type one answer and press FIRE. Wrong answers cost nothing, so keep trying until time runs out. If you make a small spelling mistake, the game asks “Did you mean…?”. Tap the name, or press FIRE again, to accept it. The clock keeps running.</p>
-    <h2>Rarer answers go further</h2><table>${[100, 85, 60, 30, 10].map((t) => `<tr class="t${t}"><td style="color:var(--t)">${EMOJI[t]} ${TIERS[t]}</td><td>${t} pts · ${num(t * 10)}m</td></tr>`).join('')}</table>
-    <p>A perfect round is 700 points, which takes your tank ${num(GOAL)}m to the enemy HQ.</p><p>Everyone gets the same daily advance, and a new one starts at midnight where you are.</p>`),
+    <p>Type one answer and press FIRE. Wrong answers cost nothing, so keep trying until time runs out. If you make a small spelling mistake, the game asks “Did you mean…?”. Tap the name, or press FIRE again, to accept it. The clock keeps running. Joke answers get a 🤡 TOO CLEVER and no points.</p>
+    <h2>Rarer answers go further</h2><table>${[100, 85, 60, 30, 10].map((t) => `<tr class="t${t}"><td style="color:var(--t)">${EMOJI[t]} ${TIERS[t]}</td><td>${t} points</td></tr>`).join('')}</table>
+    <p>A perfect round is 700 points. What the points do depends on the round:</p>
+    <table><tr><td>Daily, Unlimited, Archive</td><td>your tiny country gains 1,000 km² a point</td></tr><tr><td>Armour</td><td>a tank drives 10m a point</td></tr><tr><td>Aircraft</td><td>a jet flies 10 km a point</td></tr><tr><td>Ships</td><td>a destroyer sails 10 nautical miles a point</td></tr><tr><td>Equipment</td><td>a soldier runs 10m a point</td></tr></table><p>You pass true facts on the way.</p><p>Everyone gets the same daily advance, and a new one starts at midnight where you are.</p>`),
   sources: () => panel(`<h1>SOURCES</h1><p>Accepted answers come from the category listings and article titles on English Wikipedia (${esc(data.source.dump)} copy). Every answer in your results links to its article, so you can check it.</p>
     <h2>How rarity is set</h2><p>Within each prompt, answers are ranked by how many times people opened their Wikipedia article in ${esc(data.source.views)}. The most-read answers score 10. The least-read one scores 100, or up to three if their numbers are very close. It measures how much people look something up, not how many players typed it.</p>
+    <h2>Facts along the way</h2><p>Each was checked in December 2026. The list at the end of a round links to every source. The map’s countries are invented, but the sizes and facts are real.</p>
     <h2>Limits</h2><p>Wikipedia has gaps and mistakes, so a correct answer may sometimes be refused.</p>
     <h2>Credits</h2><p>Titles and short descriptions are from <a href="https://en.wikipedia.org/" target="_blank" rel="noopener">Wikipedia</a>, under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. View counts are from the <a href="https://dumps.wikimedia.org/other/pageview_complete/readme.html" target="_blank" rel="noopener">Wikimedia page-view files</a>. Fonts: VT323 and Press Start 2P, under the SIL Open Font License.</p>
     <p>Militon is an unofficial fan game inspired by <a href="https://krillion.io/" target="_blank" rel="noopener">Krillion</a>. It is not connected to Krillion or to Wikipedia.</p>
@@ -304,7 +326,7 @@ $('#soundBtn').onclick = () => { settings.sound = !settings.sound; applySettings
 applySettings();
 show('<div class="title"><h1 class="logo">MILITON</h1><p class="sub">WARMING UP…</p></div>');
 try {
-  const res = await fetch('data/game.json?v=2');
+  const res = await fetch('data/game.json?v=3');
   if (!res.ok) throw new Error(res.status);
   data = await res.json();
   known = new Set(data.entities.flatMap((e) => [key(e.t), ...e.a]));
