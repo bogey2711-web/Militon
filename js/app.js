@@ -9,7 +9,7 @@ const CATS = {
   ships: ['Ships', 'Battleships, carriers, submarines and sailing warships'],
   equipment: ['Equipment', 'Small arms, artillery, missiles and other kit'],
 };
-const TIERS = { 100: 'ONE IN A MILITARIUM', 85: 'ELITE', 60: 'VETERAN', 30: 'REGULAR', 10: 'RECRUIT', 0: 'NO ADVANCE' };
+const TIERS = { 100: 'ONE IN A MILITON', 85: 'ELITE', 60: 'VETERAN', 30: 'REGULAR', 10: 'RECRUIT', 0: 'NO ADVANCE' };
 const EMOJI = { 100: '🟥', 85: '🟧', 60: '🟩', 30: '🟦', 10: '⬜', 0: '⬛' };
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -20,8 +20,8 @@ const link = (e) => `<a href="${esc(wiki(e.t))}" target="_blank" rel="noopener">
 
 // ---- saved data (this browser only) ----
 const store = {
-  get(k, d) { try { return JSON.parse(localStorage.getItem('militarium.' + k)) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('militarium.' + k, JSON.stringify(v)); } catch { /* private mode: play on without saving */ } },
+  get(k, d) { try { return JSON.parse(localStorage.getItem('militon.' + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('militon.' + k, JSON.stringify(v)); } catch { /* private mode: play on without saving */ } },
 };
 const settings = { sound: true, palette: 'green', still: matchMedia('(prefers-reduced-motion:reduce)').matches, ...store.get('settings', {}) };
 
@@ -52,6 +52,8 @@ scene.onframe = (toX, ground, scale) => {
   if (round) $('#dist').textContent = num(Math.round(scene.pos)) + 'm';
 };
 
+scene.onsound = (name) => sound[name]();
+
 function applySettings() {
   scene.setPalette(settings.palette);
   scene.still = settings.still;
@@ -74,10 +76,10 @@ const panel = (html, buttons = '<button class="big" data-go="home">BACK TO BASE<
 
 // ---- home ----
 function home() {
-  round = null; scene.jump(0);
+  round = null; scene.reset(0);
   const n = today(), saved = store.get('daily', {})[n], live = store.get('live.daily', null);
   const label = saved ? 'VIEW TODAY’S RESULT' : live?.day === n ? '▶ RESUME ADVANCE ▶' : '▶ BEGIN ADVANCE ▶';
-  show(`<div class="title"><h1 class="logo">MILITARIUM</h1><p class="sub">THE DAILY ADVANCE</p>
+  show(`<div class="title"><h1 class="logo">MILITON</h1><p class="sub">THE DAILY ADVANCE</p>
     <p class="tag">7 prompts · 25 seconds each · rarer answers advance further</p></div>
     <div class="home"><button class="small" data-go="how" style="justify-self:start">▸ HOW TO PLAY</button>
     <button class="big" data-go="daily">${label}</button>
@@ -99,13 +101,13 @@ function start(mode, opt = {}) {
     const done = store.get(mode, {})[opt.day];
     if (done && !opt.again) { round = { mode, day: opt.day, ...done }; return finish(true); }
     const live = store.get('live.' + mode, null);
-    if (live?.day === opt.day) { round = live; scene.jump(total() * 10); return ask(); }
+    if (live?.day === opt.day) { round = live; scene.reset(total() * 10); return ask(); }
     ids = dailyIds(opt.day);
   } else if (mode === 'category') ids = pick(inCat(opt.cat), PER_ROUND).map((p) => p.id);
   else ids = [...pick(inCat('armour'), 2), ...pick(inCat('aircraft'), 2), ...pick(inCat('ships'), 2), ...pick(inCat('equipment'), 1)].sort(() => Math.random() - 0.5).map((p) => p.id);
   if (mode === 'category' || mode === 'unlimited') store.set('seen', [...ids, ...store.get('seen', []).filter((id) => !ids.includes(id))].slice(0, 60));
   round = { mode, day: opt.day, cat: opt.cat, ids, answers: [] };
-  scene.jump(0);
+  scene.reset(0);
   ask();
 }
 const total = () => round.answers.reduce((s, a) => s + a.p, 0);
@@ -119,6 +121,7 @@ function hud() {
 
 function ask() {
   const i = round.answers.length;
+  scene.settle();
   if (i >= round.ids.length) return finish();
   const p = promptById(round.ids[i]);
   // The start time is saved, so reloading the page does not buy extra time.
@@ -170,11 +173,11 @@ function resolve(p, item, text) {
   const best = !item && data.entities[p.items.reduce((a, b) => (data.entities[b[0]].v > data.entities[a[0]].v ? b : a))[0]];
   show(`<div class="hit t${points}"><div class="badge">${TIERS[points]}${item ? ` · +${points}` : ''}</div>
     <h2>${item ? esc(e.t) : 'Out of time'}</h2>
-    ${item ? `${e.d ? `<p>${esc(e.d)}</p>` : ''}<p class="note">+${num(points * 10)}m · ${link(e)} on Wikipedia</p>` : `<p>One answer was ${link(best)}.</p>`}</div>
+    ${item ? `${e.d ? `<p>${esc(e.d)}</p>` : ''}<p class="note">+${num(points * 10)}m · ${link(e)} on Wikipedia</p><p class="note">${num(GOAL - total() * 10)}m to the enemy HQ</p>` : `<p>One answer was ${link(best)}.</p>`}</div>
     <button class="big next">${round.answers.length < PER_ROUND ? 'NEXT PROMPT ▶' : 'SEE RESULT ▶'}</button>`, true);
   $('#live').textContent = item ? `${e.t}. ${TIERS[points]}. ${points} points.` : 'Out of time. No points.';
-  scene.act(points);
-  if (item) { sound.fire(points); scene.advance(total() * 10); if (!settings.still && points >= 85) navigator.vibrate?.(60); } else sound.miss();
+  sound.score(points);
+  scene.play(points, total() * 10);
   const next = $('.next');
   next.onclick = ask;
   setTimeout(() => next.isConnected && next.focus({ preventScroll: true }), 350); // so a held Enter key does not skip the result
@@ -194,7 +197,7 @@ function finish(replay = false) {
     store.set('stats', st);
     sound.end();
   }
-  scene.jump(score * 10);
+  if (replay) scene.reset(score * 10); else scene.settle();
   const name = mode === 'daily' || mode === 'archive' ? `ADVANCE #${day}` : mode === 'category' ? CATS[round.cat][0].toUpperCase() + ' ROUND' : 'UNLIMITED';
   const again = mode === 'daily' ? '<button class="small" data-go="unlimited">UNLIMITED ∞</button>' : '<button class="small" id="again">PLAY AGAIN</button>';
   panel(`<h1>${name}</h1><div class="total">${num(score * 10)}m</div><p>${score} of 700 points · reached <b>${zoneAt(score * 10)}</b></p>
@@ -206,7 +209,7 @@ function finish(replay = false) {
     }).join('')}`,
   `${again}<button class="small" id="share">SHARE</button><button class="small" data-go="home">HOME</button>`);
   for (const d of document.querySelectorAll('.res')) d.ontoggle = () => { if (d.open && !$('.all', d).innerHTML) $('.all', d).innerHTML = allAnswers(promptById(d.dataset.id)); };
-  $('#share').onclick = (ev) => share(ev.target, `Militarium ${mode === 'daily' || mode === 'archive' ? '#' + day : '(' + name.toLowerCase() + ')'}\n${round.answers.map((a) => EMOJI[a.p]).join('')}\n${num(score * 10)}m · ${score}/700 · ${zoneAt(score * 10)}\n${location.origin}${location.pathname}`);
+  $('#share').onclick = (ev) => share(ev.target, `Militon ${mode === 'daily' || mode === 'archive' ? '#' + day : '(' + name.toLowerCase() + ')'}\n${round.answers.map((a) => EMOJI[a.p]).join('')}\n${num(score * 10)}m · ${score}/700 · ${zoneAt(score * 10)}\n${location.origin}${location.pathname}`);
   const cur = { ...round };
   if ($('#again')) $('#again').onclick = () => start(cur.mode, { day: cur.day, cat: cur.cat, again: true });
 }
@@ -268,7 +271,7 @@ const pages = {
     <h2>How rarity is set</h2><p>Within each prompt, answers are ranked by how many times people opened their Wikipedia article in ${esc(data.source.views)}. The most-read answers score 10. The least-read score 100. It measures how much people look something up, not how many players typed it.</p>
     <h2>Limits</h2><p>Wikipedia has gaps and mistakes, so a correct answer may sometimes be refused.</p>
     <h2>Credits</h2><p>Titles and short descriptions are from <a href="https://en.wikipedia.org/" target="_blank" rel="noopener">Wikipedia</a>, under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. View counts are from the <a href="https://dumps.wikimedia.org/other/pageview_complete/readme.html" target="_blank" rel="noopener">Wikimedia page-view files</a>. Fonts: VT323 and Press Start 2P, under the SIL Open Font License.</p>
-    <p>Militarium is an unofficial fan game inspired by <a href="https://krillion.io/" target="_blank" rel="noopener">Krillion</a>. It is not connected to Krillion or to Wikipedia.</p>
+    <p>Militon is an unofficial fan game inspired by <a href="https://krillion.io/" target="_blank" rel="noopener">Krillion</a>. It is not connected to Krillion or to Wikipedia.</p>
     <h2>Privacy</h2><p>There are no accounts, adverts or tracking scripts. Your scores and settings stay in this browser. The site is hosted by GitHub Pages, which may log visitors’ IP addresses.</p>`),
 };
 
@@ -292,7 +295,7 @@ $('#menuBtn').onclick = () => data && menu();
 $('#soundBtn').onclick = () => { settings.sound = !settings.sound; applySettings(); };
 
 applySettings();
-show('<div class="title"><h1 class="logo">MILITARIUM</h1><p class="sub">WARMING UP…</p></div>');
+show('<div class="title"><h1 class="logo">MILITON</h1><p class="sub">WARMING UP…</p></div>');
 try {
   const res = await fetch('data/game.json');
   if (!res.ok) throw new Error(res.status);
@@ -301,5 +304,5 @@ try {
   home();
 } catch (e) {
   console.error(e);
-  show('<div class="title"><h1 class="logo">MILITARIUM</h1><p class="tag">The question file did not load. Check your connection and reload the page.</p></div>');
+  show('<div class="title"><h1 class="logo">MILITON</h1><p class="tag">The question file did not load. Check your connection and reload the page.</p></div>');
 }

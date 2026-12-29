@@ -1,1 +1,1 @@
-{"name":"militarium","private":true,"type":"module","scripts":{"test":"node --test tests/match.test.mjs"}}
+{"name":"militon","private":true,"type":"module","scripts":{"test":"node --test tests/match.test.mjs"}}

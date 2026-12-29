@@ -1,4 +1,4 @@
-# Militarium
+# Militon
 
 A free daily trivia game about armoured vehicles, aircraft, ships and military equipment, in the style of
 [Krillion](https://krillion.io/). Seven prompts, 25 seconds each. The rarer your answer, the further your tank
@@ -28,7 +28,7 @@ Titles and short descriptions are from Wikipedia, under
 | Path | What it is |
 |---|---|
 | `js/app.js` | Screens, rounds, scoring, saved results |
-| `js/scene.js` | The thermal battlefield. `ACTIONS` sets what the tank does at each score |
+| `js/scene.js` | The thermal battlefield. `play` and `step` run what the tank does at each score |
 | `js/match.js` | Decides whether a typed answer counts |
 | `data/game.json` | Prompts, answers and the daily running order (generated) |
 | `tools/` | Rebuilds `data/game.json` from Wikimedia dump files |

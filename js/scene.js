@@ -14,15 +14,13 @@ const PALETTES = {
 };
 const PX_PER_M = 0.6;
 
-// What the tank does for each score, as it drives forward. Give a level its own entry to change it.
-const ACTIONS = {
-  0: () => {},
-  10: (scene) => scene.fire(),
-  30: (scene) => scene.fire(),
-  60: (scene) => scene.fire(),
-  85: (scene) => scene.fire(),
-  100: (scene) => scene.fire(),
-};
+// What the tank does for each score. Times are in milliseconds.
+//   0 revs, dies, rattles and smokes      10 revs and drives off
+//  30 crushes a car                       60 smashes through a brick house
+//  85 shoots a tank: engine fire, track off   100 shoots a tank: blows it up
+const OBSTACLE = { 30: 'car', 60: 'house', 85: 'enemy', 100: 'enemy' };
+const REV = 1000, AIM = 650, SHELL = 190, AFTER = 3200;
+const RIVER = [3450, 3700];
 
 function rng(seed) {
   return () => {
@@ -45,7 +43,7 @@ function makeProps() {
     let m = z * 1000 + (z ? 20 : -500);
     const end = z === 7 ? 8200 : (z + 1) * 1000 - 20;
     while (m < end) {
-      if (!(z === 3 && m > 3300 && m < 3750)) out.push({ m, kind: kinds[z][Math.floor(r() * kinds[z].length)], s: r() });
+      if (!(z === 3 && m > RIVER[0] - 50 && m < RIVER[1] + 50)) out.push({ m, kind: kinds[z][Math.floor(r() * kinds[z].length)], s: r() });
       m += gap[z] * (0.6 + r() * 0.8);
     }
   }
@@ -57,10 +55,9 @@ export class Scene {
     this.canvas = canvas;
     this.g = canvas.getContext('2d');
     this.props = makeProps();
-    this.pos = 0; this.from = 0; this.target = 0; this.t0 = 0; this.dur = 1;
+    this.pos = 0; this.cam = 0; this.act_ = null; this.things = []; this.parts = []; this.stall = 0;
     this.palette = PALETTES.green;
     this.still = false;
-    this.shots = [];
     this.resize();
     addEventListener('resize', () => this.resize());
     const loop = (now) => { this.draw(now); requestAnimationFrame(loop); };
@@ -68,20 +65,92 @@ export class Scene {
   }
   setPalette(name) { this.palette = PALETTES[name] || PALETTES.green; this.dirty = true; }
   resize() {
-    this.scale = Math.max(2, Math.round(innerHeight / 290));
+    this.scale = Math.max(2, Math.min(Math.round(innerHeight / 290), Math.round(innerWidth / 190)));
     this.w = this.canvas.width = Math.ceil(innerWidth / this.scale);
     this.h = this.canvas.height = Math.ceil(innerHeight / this.scale);
     this.dirty = true;
   }
-  jump(m) { this.pos = this.from = this.target = m; this.dirty = true; }
-  advance(m) {
-    if (this.still) return this.jump(m);
-    this.from = this.pos; this.target = m; this.t0 = performance.now();
-    this.dur = 900 + Math.abs(m - this.pos) * 1.6;
+  /** Go straight to a distance with an empty road. */
+  reset(m) { this.act_ = null; this.things = []; this.parts = []; this.cam = 0; this.stall = 0; this.pos = m; this.dirty = true; }
+
+  /** Play the action for a score, ending at the given distance. */
+  play(points, to) {
+    this.settle();
+    const now = performance.now(), from = this.pos, drive = points ? 900 + (to - from) * 2.6 : 0;
+    const a = this.act_ = { points, from, to, t0: now, drive, stop: REV + drive, done: {} };
+    a.end = points >= 85 ? a.stop + AIM + SHELL + AFTER : points ? a.stop + 300 : REV + 4500;
+    const kind = OBSTACLE[points];
+    if (kind) {
+      let m = to - 100;
+      if (kind === 'enemy') {
+        const space = this.w - this.tankX() - 156;
+        m = to - 50 + (74 + Math.min(80, Math.max(20, space)) + 27) / PX_PER_M;
+      } else if (kind === 'house') { // never on the bridge
+        for (let k = m; k >= from + 110; k -= 10) if (k < RIVER[0] - 45 || k > RIVER[1] + 45) { m = k; break; }
+      }
+      a.thing = { kind, m, hit: 0, how: points };
+      this.things.push(a.thing);
+    }
+    if (this.still) return this.settle();
+    this.onsound?.(points ? 'rev' : 'revdie');
   }
-  act(points) { ACTIONS[points](this); }
-  fire() { if (!this.still) this.shots.push(performance.now()); }
-  get moving() { return this.pos !== this.target; }
+  /** Skip to how the current action ends. */
+  settle() {
+    const a = this.act_;
+    this.parts = []; this.stall = 0;
+    if (a) { this.pos = a.to; if (a.thing) a.thing.hit ||= performance.now() - 9000; }
+    this.act_ = null; this.dirty = true;
+  }
+  tankX() { return Math.round(this.w * (innerWidth > innerHeight ? 0.3 : 0.22)); }
+
+  once(name, fn) { const d = this.act_.done; if (!d[name]) { d[name] = 1; fn(); } }
+  // Flying bits. x is in world pixels, y is height above the ground.
+  burst(n, x, y, o) {
+    for (let i = 0; i < n; i++) {
+      const ang = (o.from ?? 0) + Math.random() * (o.arc ?? Math.PI), v = o.speed * (0.3 + Math.random() * 0.9);
+      this.parts.push({ x: x + (Math.random() - 0.5) * (o.wide || 4), y: y + (Math.random() - 0.5) * (o.tall || 4), vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, g: o.g ?? 90, t: performance.now(), life: o.life * (0.6 + Math.random() * 0.7), s: o.size || 2, c: o.c, grow: o.grow || 0 });
+    }
+  }
+  step(now) {
+    const a = this.act_;
+    this.parts = this.parts.filter((p) => now - p.t < p.life);
+    if (!a) return;
+    const t = now - a.t0, rear = a.to * PX_PER_M;
+    if (!a.points) {
+      if (t > REV) { this.stall = a.t0 + REV; this.once('die', () => this.burst(14, this.pos * PX_PER_M - 26, 20, { speed: 26, life: 1300, g: -14, c: 5, size: 3, grow: 5, arc: 2, from: 1 })); }
+    } else if (t > REV) {
+      const u = Math.min(1, (t - REV) / a.drive), e = u < 0.5 ? 2 * u * u : 1 - (2 - 2 * u) ** 2 / 2;
+      this.pos = a.from + (a.to - a.from) * e;
+    }
+    const th = a.thing;
+    if (th) {
+      const tx = th.m * PX_PER_M, front = this.pos * PX_PER_M + 29;
+      if (th.kind === 'car' && !th.hit && front > tx - 13) {
+        th.hit = now; this.onsound?.('crunch');
+        this.burst(16, tx - 8, 8, { speed: 60, life: 700, c: 7, size: 1 });
+      }
+      if (th.kind === 'house' && !th.hit && front > tx - 22) {
+        th.hit = now; this.onsound?.('bricks');
+        this.burst(70, tx, 18, { speed: 95, life: 1700, c: 5, size: 3, g: 170, wide: 40, tall: 30 });
+        this.burst(26, tx, 10, { speed: 34, life: 1900, c: 3, size: 4, g: -4, wide: 44, tall: 14, grow: 9 });
+      }
+      if (th.kind === 'enemy') {
+        const fire = a.stop + AIM, hit = fire + SHELL;
+        if (t > fire) this.once('fire', () => { this.shot = now; this.onsound?.('shot'); this.burst(12, rear + 46, 21, { speed: 40, life: 800, c: 4, size: 3, g: -10, grow: 5, from: -0.6, arc: 1.2 }); });
+        if (t > hit) this.once('hit', () => {
+          th.hit = now;
+          this.burst(24, tx + 56, 17, { speed: 130, life: 500, c: 7, size: 1, from: -0.4, arc: 0.9 }); // out of the far side
+          if (th.how === 100) {
+            this.onsound?.('explode');
+            this.burst(70, tx + 28, 16, { speed: 150, life: 1500, c: 7, size: 3, g: 130 });
+            this.burst(36, tx + 28, 20, { speed: 52, life: 2000, c: 4, size: 3, g: -18, wide: 40, tall: 20, grow: 5 });
+          } else this.onsound?.('hit');
+        });
+        if (th.how === 85 && t > hit + 900) this.once('track', () => { this.onsound?.('clank'); this.burst(8, tx + 10, 3, { speed: 30, life: 500, c: 6, size: 1 }); });
+      }
+    }
+    if (t > a.end) { this.stall = 0; if (a.points) this.pos = a.to; this.act_ = null; this.parts = []; }
+  }
 
   box(x, y, w, h, c) { this.g.fillStyle = this.palette[c]; this.g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }
   // Hard-edged polygon fill, so shapes stay pixelated.
@@ -140,37 +209,119 @@ export class Scene {
       case 'flag': b(x, y - 40, 1, 40, 5); b(x + 1, y - 40, 15, 9, 6); break;
     }
   }
-  tank(x, y, now) {
-    const b = this.box.bind(this), run = this.moving && !this.still;
-    const bob = run ? Math.round(Math.sin(now / 70)) : 0, spin = run ? Math.floor(now / 60) % 4 : 0;
-    const ty = y - 24 + bob;
-    // track and running gear
-    this.poly(x, y - 11, [[4, 0], [54, 0], [59, 4], [54, 11], [7, 11], [0, 4]], 5);
-    this.poly(x, y - 11, [[6, 2], [53, 2], [56, 4], [52, 9], [9, 9], [3, 4]], 1);
+  smoke(x, y, now, { n = 7, rise = 9, back = 26, size = 4, pace = 420, c = 4 } = {}) {
+    for (let i = 0; i < n; i++) { const a = (now / pace + i / n) % 1, sway = Math.sin(i * 2.4 + now / 600) * a * size * 0.6; this.puff(x - a * back + sway, y - a * rise - (i % 3) * 2, 2 + a * size * (0.6 + (i % 4) * 0.15), a > 0.75 ? c - 2 : a > 0.4 ? c - 1 : c); }
+  }
+  puff(x, y, s, c) { const k = s > 4 ? Math.round(s / 4) : 0; this.box(x - s / 2 + k, y - s / 2, s - 2 * k, s, c); if (k) this.box(x - s / 2, y - s / 2 + k, s, s - 2 * k, c); }
+  flames(x, y, w, h, now) {
+    for (let i = 0; i < w; i += 2) {
+      const f = 0.45 + 0.3 * Math.sin(now / 70 + i * 1.7) + 0.25 * Math.sin(now / 43 + i * 2.9), k = Math.sin((Math.PI * (i + 1)) / (w + 1));
+      const fh = Math.max(2, h * f * (0.4 + k));
+      this.box(x + i, y - fh, 2, fh, 6); this.box(x + i, y - fh * 0.55, 2, fh * 0.55, 7);
+    }
+  }
+  /** Running gear, hull and turret, facing right from x. o: spin, kick, dim (cooler), hot (engine), hull/turret/track off. */
+  body(x, y, o) {
+    const cool = (c) => Math.max(0, c - (o.dim || 0));
+    const b = (bx, by, w, h, c) => this.box(bx, by, w, h, cool(c)), poly = (px, py, pts, c) => this.poly(px, py, pts, cool(c));
+    const ty = y - 24, spin = o.spin || 0;
+    if (!o.noTrack) poly(x, y - 11, [[4, 0], [54, 0], [59, 4], [54, 11], [7, 11], [0, 4]], 5);
+    poly(x, y - 11, [[6, 2], [53, 2], [56, 4], [52, 9], [9, 9], [3, 4]], 1);
     for (let i = 0; i < 7; i++) { b(x + 7 + i * 6.6, y - 8, 5, 6, 6); b(x + 9 + i * 6.6 + (spin % 2), y - 6 + (spin >> 1), 1, 1, 2); }
-    for (let i = 0; i < 12; i++) b(x + 7 + i * 4 + (3 - spin), y - 1, 2, 1, 7);
-    // hull with skirt, hot engine deck at the rear
-    this.poly(x, ty + 10, [[1, 0], [49, 0], [61, 4], [57, 7], [2, 7]], 5);
-    b(x + 3, ty + 14, 50, 2, 4); b(x + 1, ty + 10, 11, 3, 7); b(x, ty + 13, 3, 3, 7);
-    // turret and gun
-    this.poly(x + 14, ty, [[0, 2], [4, 1], [22, 1], [32, 6], [28, 10], [3, 10], [0, 8]], 6);
-    b(x + 16, ty + 5, 9, 1, 5); b(x + 20, ty - 2, 7, 3, 5); b(x + 25, ty - 2, 2, 2, 7); b(x + 17, ty - 9, 1, 11, 4);
-    const shot = this.shots.at(-1), kick = shot && now - shot < 160 ? 3 : 0;
+    if (!o.noTrack) for (let i = 0; i < 12; i++) b(x + 7 + i * 4 + (3 - spin), y - 1, 2, 1, 7);
+    poly(x, ty + 10, [[1, 0], [49, 0], [61, 4], [57, 7], [2, 7]], 5);
+    b(x + 3, ty + 14, 50, 2, 4); b(x + 1, ty + 10, 11, 3, o.hot ?? 7); b(x, ty + 13, 3, 3, o.hot ?? 7);
+    if (!o.noTurret) this.turret(x, ty, o.kick || 0, cool, o.dome);
+  }
+  turret(x, ty, kick, cool, dome) {
+    const b = (bx, by, w, h, c) => this.box(bx, by, w, h, cool(c));
+    if (dome) { this.poly(x + 15, ty, [[2, 5], [8, 1], [20, 0], [28, 4], [31, 10], [0, 10]], cool(6)); b(x + 21, ty - 2, 6, 2, 5); }
+    else {
+      this.poly(x + 14, ty, [[0, 2], [4, 1], [22, 1], [32, 6], [28, 10], [3, 10], [0, 8]], cool(6));
+      b(x + 16, ty + 5, 9, 1, 5); b(x + 20, ty - 2, 7, 3, 5); b(x + 25, ty - 2, 2, 2, 7); b(x + 17, ty - 9, 1, 11, 4);
+    }
     b(x + 44 - kick, ty + 5, 27, 2, 5); b(x + 55 - kick, ty + 4, 5, 4, 6); b(x + 70 - kick, ty + 4, 2, 4, 6);
-    if (shot && now - shot < 130) { this.poly(x + 72, ty - 1, [[0, 5], [9, 0], [7, 5], [16, 7], [7, 8], [9, 13], [0, 8]], 7); }
-    this.shots = this.shots.filter((t) => now - t < 700);
-    for (const t of this.shots) b(x + 74 + (now - t) * 0.9, ty + 5, 9, 1, 7);
-    if (run) for (let i = 0; i < 7; i++) { const a = ((now / 420 + i / 7) % 1); b(x - 3 - a * 26, y - 2 - a * 9 - (i % 3) * 2, 2 + a * 4, 2 + a * 3, a > 0.55 ? 3 : 4); }
+  }
+  tank(x, y, now) {
+    const a = this.act_, t = a ? now - a.t0 : 1e9, revving = a && t < REV;
+    const run = a && a.points && t > REV && t < a.stop;
+    let dx = 0, dy = 0, tilt = 0;
+    if (revving) { const k = t / REV; dx = Math.round(Math.sin(now / 21) * (0.5 + k)); dy = Math.round(Math.sin(now / 17) * k); tilt = -0.03 * Math.sin(k * Math.PI * 2); }
+    if (run) dy = Math.round(Math.sin(now / 70));
+    if (this.stall) { const k = Math.max(0, 1 - (now - this.stall) / 1600); dx = Math.round(Math.sin(now / 14) * 3 * k); dy = Math.round(Math.sin(now / 19) * 2 * k); tilt = Math.sin(now / 60) * 0.05 * k; }
+    const th = a?.thing;
+    if (th?.kind === 'car' && th.hit) { // nose up onto the car, level on top, nose down off it
+      const d = this.pos - th.m, k = Math.max(0, 1 - (d / 62) ** 2);
+      dy -= Math.round(6 * k); tilt += 0.0021 * d * (k > 0 ? 1 : 0);
+    }
+    const since = this.shot ? now - this.shot : 1e9;
+    if (since < 260) { tilt -= 0.05 * (1 - since / 260); dx -= 2; }
+    // Drawn level on a spare canvas, then copied in narrow strips, so a tilted tank stays crisp.
+    const main = this.g, pad = (this.pad ||= Object.assign(document.createElement('canvas'), { width: 140, height: 70 }));
+    const g = (this.g = pad.getContext('2d'));
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 140, 70); g.translate(40, 55);
+    this.body(-30, 0, { spin: run ? Math.floor(now / 60) % 4 : revving ? Math.floor(now / 130) % 2 : 0, kick: since < 160 ? 5 : 0, hot: this.stall ? 4 : 7 });
+    if (since < 130) this.poly(42, -25, [[0, 6], [10, 0], [8, 6], [19, 8], [8, 9], [10, 15], [0, 9]], 7);
+    this.g = main;
+    for (let i = 0; i < 140; i += 2) main.drawImage(pad, i, 0, 2, 70, x + dx - 10 + i, y + dy - 55 + Math.round((i - 40) * tilt), 2, 70);
+    if (revving) this.smoke(x - 2, y - 11, now, { n: 10, rise: 16, back: 30, size: 8, pace: 330, c: 5 });
+    if (run) this.smoke(x - 2, y - 3, now);
+    if (this.stall) this.smoke(x + 9, y - 14, now, { n: 16, rise: 58, back: 14, size: 13, pace: 1500, c: 5 });
+    if (since < SHELL + 170 && th?.kind === 'enemy') { // the shell carries on out of the far side
+      const x0 = x + 72, x1 = this.toX(th.m) + 60; this.box(x0 + ((x1 - x0) * since) / SHELL, y - 18, 11, 2, 7);
+    }
+  }
+  thing(o, x, y, now) {
+    const b = this.box.bind(this), t = o.hit ? now - o.hit : -1;
+    if (o.kind === 'car') {
+      const k = o.hit ? Math.min(1, t / 420) : 0;
+      if (k < 1) { const h = Math.round(9 * (1 - k)); this.poly(x - 7, y - 7 - h, [[4, 0], [12, 0], [17, Math.max(1, h)], [0, Math.max(1, h)]], 4); b(x - 3, y - 5 - h, 4, Math.max(1, h - 3), 1); b(x + 3, y - 5 - h, 3, Math.max(1, h - 3), 1); }
+      const h = Math.round(7 - 4 * k);
+      b(x - 13 - k * 2, y - h - 2 * (1 - k), 27 + k * 4, h, 5); b(x + 11, y - h, 3, 2, 7);
+      if (k < 0.8) { b(x - 9, y - 4, 5, 4, 2); b(x + 6, y - 4, 5, 4, 2); }
+      else { b(x - 17, y - 2, 5, 2, 3); b(x + 16, y - 2, 5, 2, 3); b(x - 6, y - 4, 7, 1, 7); b(x + 4, y - 5, 5, 1, 4); }
+    } else if (o.kind === 'house') {
+      const k = o.hit ? Math.min(1, t / 750) : 0, top = Math.round(26 * (1 - k * k));
+      if (k < 1) {
+        b(x - 21, y - top, 42, top, 4);
+        for (let r = 0; r * 4 < top; r++) { b(x - 21, y - r * 4 - 1, 42, 1, 2); for (let c = 0; c < 6; c++) b(x - 19 + c * 8 - (r % 2) * 4 + 2, y - r * 4 - 4, 1, 3, 2); }
+        if (top > 18) { b(x - 14, y - 18, 7, 7, 6); b(x + 7, y - 18, 7, 7, 6); b(x - 11, y - 18, 1, 7, 2); b(x + 10, y - 18, 1, 7, 2); b(x - 3, y - 13, 7, 13, 1); }
+        this.poly(x - 25, y - top - 13, [[11, 0], [39, 0], [50, 13], [0, 13]], 3); b(x + 11, y - top - 18, 5, 9, 5);
+      }
+      if (k > 0.3) { this.poly(x - 29, y - 8, [[0, 8], [5, 4], [12, 5], [20, 1], [28, 4], [36, 0], [44, 5], [52, 3], [59, 8]], 4); const r = rng(3); for (let i = 0; i < 26; i++) b(x - 27 + r() * 52, y - 1 - r() * 6, 3, 2, i % 4 ? 5 : 2); }
+    } else {
+      const g = this.g, blown = o.hit && o.how === 100, holed = o.hit && o.how === 85;
+      const off = holed ? Math.min(1, Math.max(0, (t - 900) / 500)) : 0;
+      g.save(); g.translate(Math.round(x) + 58, y); g.scale(-1, 1); // faces left, so its engine is on the far side
+      const shake = o.hit && t < 350 ? Math.round(Math.sin(now / 15) * 2) : 0;
+      this.body(shake, 0, { dome: true, dim: blown ? 3 : 1, noTrack: off > 0, noTurret: blown, hot: o.hit ? 7 : 6 });
+      if (blown) { // turret thrown off, landing upside down behind the hull
+        const f = Math.min(1, t / 1300), tx = -34 * f, ty = -24 - Math.sin(f * Math.PI) * 62 + f * 14;
+        g.save(); g.translate(30 + tx, ty + 5); if (f < 1) g.rotate(-f * Math.PI); else g.scale(1, -1); g.translate(-30, -5);
+        this.turret(0, 0, 0, (c) => Math.max(0, c - 2), true); g.restore();
+        b(16, -15, 24, 2, 7);
+      }
+      if (holed) b(47, -12, 3, 3, 7);
+      if (off > 0) { // the near track peels off and lies on the ground in front
+        const s = Math.round(off * 22), drop = Math.round((1 - off) * 9);
+        for (let i = 0; i < 15; i++) b(6 + s + i * 4, -2 - Math.round(drop * (1 - i / 15)) + 3, 3, 2, i % 2 ? 5 : 6);
+        b(6 + s + 60, -1, 3, 4, 5);
+      }
+      g.restore();
+      if (holed) { this.flames(x + 45, y - 14, 13, 17, now); this.smoke(x + 52, y - 24, now, { n: 14, rise: 60, back: -18, size: 13, pace: 1700, c: 4 }); }
+      if (blown) {
+        this.smoke(x + 30, y - 26, now, { n: 18, rise: 95, back: -26, size: 20, pace: 2200, c: 3 });
+        this.flames(x + 8, y - 10, 42, 30, now); this.flames(x + 50, y - 4, 12, 12, now);
+        if (t < 420) { const r = 14 + t / 9; for (let k = 0; k < 3; k++) { const q = r * (1 - k * 0.25); this.poly(x + 28, y - 18, Array.from({ length: 14 }, (_, i) => { const w = q * (i % 2 ? 0.75 : 1.1); return [Math.cos((i * Math.PI) / 7) * w, Math.sin((i * Math.PI) / 7) * w]; }).map(([px, py]) => [Math.round(px), Math.round(py)]), 5 + k); } }
+      }
+    }
   }
   draw(now) {
-    if (this.pos !== this.target) {
-      const u = Math.min(1, (now - this.t0) / this.dur), e = u < 0.5 ? 2 * u * u : 1 - (2 - 2 * u) ** 2 / 2;
-      this.pos = u >= 1 ? this.target : this.from + (this.target - this.from) * Math.max(0, e);
-      this.dirty = true;
-    }
-    if (!this.dirty && (this.still || now - (this.last || 0) < 66)) return;
+    const busy = this.act_ || this.parts.length;
+    if (!this.dirty && (this.still || now - (this.last || 0) < (busy ? 30 : 66))) return;
+    this.step(now);
     this.dirty = false; this.last = now;
-    const { w, h } = this, wide = innerWidth > innerHeight;
+    const { w, h } = this;
     const ground = Math.round(h - Math.max(150 / this.scale, (this.lift || 0.27) * h));
     this.g.fillStyle = this.palette[0]; this.g.fillRect(0, 0, w, h);
     const r = rng(7);
@@ -179,9 +330,13 @@ export class Scene {
     this.ridge(0.12, ground - 22, 34 + high * 50, 1, 2);
     this.ridge(0.35, ground - 4, 22 + high * 14, 2, 9);
     // ground, with the river cut across it
-    const tankX = Math.round(wide ? w * 0.3 : w * 0.16), toX = (m) => tankX + 30 + (m - this.pos) * PX_PER_M;
+    const foe = this.act_?.thing?.kind === 'enemy' ? this.act_ : null;
+    // Slide the view along if the other tank would not fit on a narrow screen.
+    const need = foe ? Math.max(0, this.tankX() + 30 + (foe.thing.m - foe.to) * PX_PER_M + 64 - w) : 0;
+    this.cam += (need - this.cam) * 0.1;
+    const tankX = Math.round(this.tankX() - this.cam), toX = this.toX = (m) => tankX + 30 + (m - this.pos) * PX_PER_M;
     this.box(0, ground, w, h - ground, 2); this.box(0, ground, w, 1, 4);
-    const rx = toX(3300), rw = 450 * PX_PER_M;
+    const rx = toX(RIVER[0]), rw = (RIVER[1] - RIVER[0]) * PX_PER_M;
     if (rx < w && rx + rw > 0) {
       this.box(rx, ground + 5, rw, h, 0);
       for (let i = 0; i < 40; i++) this.box(rx + ((i * 53 + (this.still ? 0 : now / 90)) % rw), ground + 12 + ((i * 17) % 60), 7, 1, 1);
@@ -189,10 +344,16 @@ export class Scene {
       for (let i = 0; i <= rw; i += 27) { this.box(rx + i, ground + 5, 4, h, 3); this.box(rx + i, ground - 9, 1, 9, 3); }
       this.box(rx, ground - 9, rw, 1, 3);
     }
-    for (const p of this.props) { const x = toX(p.m); if (x > -70 && x < w + 70) this.prop(p, x, ground); }
+    const clear = (m) => this.things.some((o) => m > o.m - (o.kind === 'enemy' ? 190 : 75) && m < o.m + (o.kind === 'enemy' ? 170 : 75));
+    for (const p of this.props) { const x = toX(p.m); if (x > -70 && x < w + 70 && !clear(p.m)) this.prop(p, x, ground); }
     const g2 = rng(5);
-    for (let i = 0; i < 900; i++) { const m = g2() * 9000 - 700, y = ground + 14 + g2() * (h - ground), x = toX(m); if (x > 0 && x < w && !(m > 3280 && m < 3760)) this.box(x, y, 3, 1, i % 3 ? 3 : 1); }
+    for (let i = 0; i < 900; i++) { const m = g2() * 9000 - 700, y = ground + 14 + g2() * (h - ground), x = toX(m); if (x > 0 && x < w && !(m > RIVER[0] - 20 && m < RIVER[1] + 10)) this.box(x, y, 3, 1, i % 3 ? 3 : 1); }
+    for (const o of this.things) { const x = toX(o.m); if (x > -120 && x < w + 120) this.thing(o, Math.round(x), ground + 2, now); }
     this.tank(tankX, ground + 2, now);
+    for (const p of this.parts) {
+      const t = (now - p.t) / 1000, y = Math.max(0, p.y + p.vy * t - (p.g * t * t) / 2), s = p.s + p.grow * t;
+      this.puff(toX((p.x + p.vx * (y ? t : Math.min(t, 0.7))) / PX_PER_M), ground + 2 - y - s / 2, s, now - p.t > p.life * 0.6 ? Math.max(2, p.c - 2) : p.c);
+    }
     // range marks along the ground
     this.g.font = '8px VT323, monospace'; this.g.textBaseline = 'top';
     for (let m = Math.ceil((this.pos - 400) / 100) * 100; m < this.pos + w / PX_PER_M; m += 100) {
