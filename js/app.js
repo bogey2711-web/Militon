@@ -1,0 +1,305 @@
+import { findAnswer, key } from './match.js';
+import { Scene, GOAL, ZONES, zoneAt } from './scene.js';
+import { sound } from './sound.js';
+
+const SECONDS = 25, READ_MS = 3000, PER_ROUND = 7;
+const CATS = {
+  armour: ['Armour', 'Tanks, tank destroyers, APCs, IFVs and armoured cars'],
+  aircraft: ['Aircraft', 'Fighters, bombers, helicopters, transports and drones'],
+  ships: ['Ships', 'Battleships, carriers, submarines and sailing warships'],
+  equipment: ['Equipment', 'Small arms, artillery, missiles and other kit'],
+};
+const TIERS = { 100: 'ONE IN A MILITARIUM', 85: 'ELITE', 60: 'VETERAN', 30: 'REGULAR', 10: 'RECRUIT', 0: 'NO ADVANCE' };
+const EMOJI = { 100: '🟥', 85: '🟧', 60: '🟩', 30: '🟦', 10: '⬜', 0: '⬛' };
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const num = (n) => n.toLocaleString('en-GB');
+const wiki = (t) => 'https://en.wikipedia.org/wiki/' + encodeURIComponent(t.replace(/ /g, '_'));
+const link = (e) => `<a href="${esc(wiki(e.t))}" target="_blank" rel="noopener">${esc(e.t)}</a>`;
+
+// ---- saved data (this browser only) ----
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('militarium.' + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('militarium.' + k, JSON.stringify(v)); } catch { /* private mode: play on without saving */ } },
+};
+const settings = { sound: true, palette: 'green', still: matchMedia('(prefers-reduced-motion:reduce)').matches, ...store.get('settings', {}) };
+
+const screen = $('#screen'), dialog = $('#dialog'), scene = new Scene($('#scene'));
+let data, known, round = null, tick = 0;
+
+// ---- days ----
+const dayNumber = (d) => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
+const today = () => dayNumber(new Date()) - Date.parse(data.start) / 864e5 + 1;
+const dateOf = (n) => new Date(Date.parse(data.start) + (n - 1) * 864e5);
+const showDate = (n) => dateOf(n).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const dailyIds = (n) => data.schedule[(n - 1) % data.schedule.length];
+const promptById = (id) => data.prompts.find((p) => p.id === id);
+
+// ---- scene labels ----
+const marks = $('#marks');
+const labels = [...ZONES.map(([m, t]) => [m + 60, t, 'zone']), ...Array.from({ length: 15 }, (_, i) => [i * 500, i * 500 + 'm', ''])].map(([m, t, c]) => {
+  const el = document.createElement('span');
+  el.textContent = t; el.className = c; marks.append(el);
+  return { m, el, c };
+});
+scene.onframe = (toX, ground, scale) => {
+  for (const { m, el, c } of labels) {
+    const x = toX(m) * scale, on = x > -200 && x < innerWidth;
+    el.style.display = on ? '' : 'none';
+    if (on) el.style.transform = `translate(${Math.round(x + (c ? 0 : 5))}px,${Math.round(ground + (c ? 42 : 21))}px)`;
+  }
+  if (round) $('#dist').textContent = num(Math.round(scene.pos)) + 'm';
+};
+
+function applySettings() {
+  scene.setPalette(settings.palette);
+  scene.still = settings.still;
+  sound.on = settings.sound;
+  document.body.classList.toggle('still', settings.still);
+  $('#soundBtn').innerHTML = `<svg viewBox="0 0 12 12"><path d="M1 4h2l3-3v10L3 8H1z"/>${settings.sound ? '<path d="M8 3h1v6H8zM10 1h1v10h-1z"/>' : '<path d="M8 4h1v1h1V4h1v1h-1v2h1v1h-1V7H9v1H8V7h1V5H8z"/>'}</svg>`;
+  $('#soundBtn').setAttribute('aria-pressed', settings.sound);
+  store.set('settings', settings);
+}
+
+function show(html, playing = false) {
+  clearInterval(tick);
+  document.body.classList.toggle('playing', playing);
+  scene.lift = playing ? 0 : innerWidth < innerHeight ? 0.33 : 0.42; scene.dirty = true;
+  screen.className = playing ? 'play' : '';
+  screen.innerHTML = html;
+}
+const panel = (html, buttons = '<button class="big" data-go="home">BACK TO BASE</button>') =>
+  show(`<section class="panel" tabindex="-1">${html}</section><div class="actions">${buttons}</div>`);
+
+// ---- home ----
+function home() {
+  round = null; scene.jump(0);
+  const n = today(), saved = store.get('daily', {})[n], live = store.get('live.daily', null);
+  const label = saved ? 'VIEW TODAY’S RESULT' : live?.day === n ? '▶ RESUME ADVANCE ▶' : '▶ BEGIN ADVANCE ▶';
+  show(`<div class="title"><h1 class="logo">MILITARIUM</h1><p class="sub">THE DAILY ADVANCE</p>
+    <p class="tag">7 prompts · 25 seconds each · rarer answers advance further</p></div>
+    <div class="home"><button class="small" data-go="how" style="justify-self:start">▸ HOW TO PLAY</button>
+    <button class="big" data-go="daily">${label}</button>
+    <div class="meta"><span>ADVANCE #${n}</span><span>${showDate(n)}</span></div>
+    <div class="row"><button class="small" data-go="archive">ARCHIVE</button><button class="small" data-go="cats">CATEGORIES</button><button class="small" data-go="unlimited">UNLIMITED ∞</button></div></div>`);
+}
+
+// ---- rounds ----
+function pick(pool, n) {
+  const seen = new Set(store.get('seen', [])), a = [...pool];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a.sort((x, y) => seen.has(x.id) - seen.has(y.id)).slice(0, n);
+}
+const inCat = (c) => data.prompts.filter((p) => p.c === c);
+
+function start(mode, opt = {}) {
+  let ids;
+  if (mode === 'daily' || mode === 'archive') {
+    const done = store.get(mode, {})[opt.day];
+    if (done && !opt.again) { round = { mode, day: opt.day, ...done }; return finish(true); }
+    const live = store.get('live.' + mode, null);
+    if (live?.day === opt.day) { round = live; scene.jump(total() * 10); return ask(); }
+    ids = dailyIds(opt.day);
+  } else if (mode === 'category') ids = pick(inCat(opt.cat), PER_ROUND).map((p) => p.id);
+  else ids = [...pick(inCat('armour'), 2), ...pick(inCat('aircraft'), 2), ...pick(inCat('ships'), 2), ...pick(inCat('equipment'), 1)].sort(() => Math.random() - 0.5).map((p) => p.id);
+  if (mode === 'category' || mode === 'unlimited') store.set('seen', [...ids, ...store.get('seen', []).filter((id) => !ids.includes(id))].slice(0, 60));
+  round = { mode, day: opt.day, cat: opt.cat, ids, answers: [] };
+  scene.jump(0);
+  ask();
+}
+const total = () => round.answers.reduce((s, a) => s + a.p, 0);
+const saveLive = () => { if (round.mode === 'daily' || round.mode === 'archive') store.set('live.' + round.mode, round); };
+
+function hud() {
+  $('#score').textContent = total();
+  $('#pips').innerHTML = round.ids.map((_, i) => `<i class="${i < round.answers.length ? 't' + round.answers[i].p : i === round.answers.length ? 'now' : ''}"></i>`).join('');
+  $('#pips').setAttribute('aria-label', `Prompt ${Math.min(round.answers.length + 1, PER_ROUND)} of ${PER_ROUND}`);
+}
+
+function ask() {
+  const i = round.answers.length;
+  if (i >= round.ids.length) return finish();
+  const p = promptById(round.ids[i]);
+  // The start time is saved, so reloading the page does not buy extra time.
+  round.began ??= Date.now();
+  saveLive();
+  hud();
+  show(`<div class="card"><p class="eyebrow">PROMPT ${i + 1} OF ${PER_ROUND}</p><h2>${esc(p.q)}</h2><p class="note">${esc(p.n || 'rarer answers advance further')}</p></div>
+    <form autocomplete="off"><div class="msg" role="status"></div><div class="clock" role="timer" aria-label="Seconds left">${SECONDS}</div>
+    <input class="field" aria-label="Your answer" placeholder="stand by…" maxlength="80" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="go">
+    <button class="go">FIRE</button><div class="bar"><i></i></div></form>`, true);
+  const form = $('form'), input = $('.field'), msg = $('.msg'), clock = $('.clock'), bar = $('.bar i');
+  $('#live').textContent = `Prompt ${i + 1} of ${PER_ROUND}. ${p.q}. ${p.n || ''}`;
+  input.focus();
+  const opens = round.began + READ_MS, ends = opens + SECONDS * 1000;
+  let ready = false, last = SECONDS;
+  const step = () => {
+    const now = Date.now();
+    if (!ready && now >= opens) { ready = true; input.placeholder = 'type your answer'; sound.go(); }
+    const left = Math.min(SECONDS, Math.max(0, (ends - now) / 1000)), s = Math.ceil(left);
+    clock.textContent = s; clock.classList.toggle('low', s <= 5);
+    bar.style.transform = `scaleX(${left / SECONDS})`;
+    if (s < last && s <= 5 && s > 0) sound.tick();
+    last = s;
+    if (now >= ends) resolve(p, null);
+  };
+  tick = setInterval(step, 100); step();
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    input.focus();
+    const text = input.value.trim();
+    if (!text) return;
+    if (!ready) { msg.textContent = 'hold fire… read the prompt'; return; }
+    const found = findAnswer(text, p.items, data.entities, known);
+    if (found) return resolve(p, found, text);
+    msg.textContent = `“${text}”: no contact. try again`;
+    input.select(); sound.miss();
+    form.classList.remove('shake'); void form.offsetWidth; form.classList.add('shake');
+  };
+}
+
+function resolve(p, item, text) {
+  clearInterval(tick);
+  const points = item ? item[1] : 0;
+  round.answers.push({ p: points, e: item ? data.entities[item[0]].t : null });
+  delete round.began;
+  saveLive();
+  hud();
+  const e = item && data.entities[item[0]];
+  const best = !item && data.entities[p.items.reduce((a, b) => (data.entities[b[0]].v > data.entities[a[0]].v ? b : a))[0]];
+  show(`<div class="hit t${points}"><div class="badge">${TIERS[points]}${item ? ` · +${points}` : ''}</div>
+    <h2>${item ? esc(e.t) : 'Out of time'}</h2>
+    ${item ? `${e.d ? `<p>${esc(e.d)}</p>` : ''}<p class="note">+${num(points * 10)}m · ${link(e)} on Wikipedia</p>` : `<p>One answer was ${link(best)}.</p>`}</div>
+    <button class="big next">${round.answers.length < PER_ROUND ? 'NEXT PROMPT ▶' : 'SEE RESULT ▶'}</button>`, true);
+  $('#live').textContent = item ? `${e.t}. ${TIERS[points]}. ${points} points.` : 'Out of time. No points.';
+  scene.act(points);
+  if (item) { sound.fire(points); scene.advance(total() * 10); if (!settings.still && points >= 85) navigator.vibrate?.(60); } else sound.miss();
+  const next = $('.next');
+  next.onclick = ask;
+  setTimeout(() => next.isConnected && next.focus({ preventScroll: true }), 350); // so a held Enter key does not skip the result
+}
+
+function finish(replay = false) {
+  const score = total(), { mode, day } = round;
+  if (!replay) {
+    if (mode === 'daily' || mode === 'archive') {
+      const all = store.get(mode, {});
+      if (!all[day] || total() > all[day].answers.reduce((s, a) => s + a.p, 0)) all[day] = { ids: round.ids, answers: round.answers };
+      store.set(mode, all); store.set('live.' + mode, null);
+    }
+    const st = store.get('stats', { rounds: 0, points: 0, best: 0, tiers: {} });
+    st.rounds++; st.points += score; st.best = Math.max(st.best, score);
+    for (const a of round.answers) st.tiers[a.p] = (st.tiers[a.p] || 0) + 1;
+    store.set('stats', st);
+    sound.end();
+  }
+  scene.jump(score * 10);
+  const name = mode === 'daily' || mode === 'archive' ? `ADVANCE #${day}` : mode === 'category' ? CATS[round.cat][0].toUpperCase() + ' ROUND' : 'UNLIMITED';
+  const again = mode === 'daily' ? '<button class="small" data-go="unlimited">UNLIMITED ∞</button>' : '<button class="small" id="again">PLAY AGAIN</button>';
+  panel(`<h1>${name}</h1><div class="total">${num(score * 10)}m</div><p>${score} of 700 points · reached <b>${zoneAt(score * 10)}</b></p>
+    <div class="grid" role="img" aria-label="${round.answers.map((a) => TIERS[a.p]).join(', ')}">${round.answers.map((a) => EMOJI[a.p]).join('')}</div>
+    <p class="note">Open a prompt to see every accepted answer, with sources.</p>
+    ${round.ids.map((id, i) => {
+      const p = promptById(id), a = round.answers[i];
+      return `<details class="res t${a.p}" data-id="${id}"><summary><span class="q">${esc(p.q)}</span><span>${a.e ? esc(a.e) : 'No answer'}</span><span class="p">+${a.p}</span></summary><div class="all"></div></details>`;
+    }).join('')}`,
+  `${again}<button class="small" id="share">SHARE</button><button class="small" data-go="home">HOME</button>`);
+  for (const d of document.querySelectorAll('.res')) d.ontoggle = () => { if (d.open && !$('.all', d).innerHTML) $('.all', d).innerHTML = allAnswers(promptById(d.dataset.id)); };
+  $('#share').onclick = (ev) => share(ev.target, `Militarium ${mode === 'daily' || mode === 'archive' ? '#' + day : '(' + name.toLowerCase() + ')'}\n${round.answers.map((a) => EMOJI[a.p]).join('')}\n${num(score * 10)}m · ${score}/700 · ${zoneAt(score * 10)}\n${location.origin}${location.pathname}`);
+  const cur = { ...round };
+  if ($('#again')) $('#again').onclick = () => start(cur.mode, { day: cur.day, cat: cur.cat, again: true });
+}
+
+function allAnswers(p) {
+  return Object.keys(TIERS).map(Number).filter(Boolean).sort((a, b) => b - a).map((t) => {
+    const list = p.items.filter((i) => i[1] === t).map((i) => data.entities[i[0]]).sort((a, b) => a.t.localeCompare(b.t));
+    return list.length ? `<div class="tier t${t}"><h3>${TIERS[t]} · ${t} (${list.length})</h3><p>${list.map(link).join(', ')}</p></div>` : '';
+  }).join('');
+}
+
+async function share(btn, text) {
+  try {
+    if (navigator.share && matchMedia('(pointer:coarse)').matches) return await navigator.share({ text });
+    await navigator.clipboard.writeText(text);
+    btn.textContent = 'COPIED';
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    dialog.innerHTML = `<h1>Your result</h1><textarea readonly rows="6" style="width:100%;font:inherit">${esc(text)}</textarea><button class="small" data-close>CLOSE</button>`;
+    dialog.showModal(); $('textarea', dialog).select();
+  }
+}
+
+// ---- other pages ----
+const pages = {
+  home,
+  daily: () => start('daily', { day: today() }),
+  unlimited: () => start('unlimited'),
+  cats: () => panel(`<h1>CATEGORY ROUNDS</h1>${Object.entries(CATS).map(([c, [n, d]]) => `<button class="small cat" data-cat="${c}"><b>${n}</b><span>${d}</span><span class="note">${inCat(c).length} prompts</span></button>`).join('')}`),
+  archive: () => {
+    const n = today(), done = store.get('archive', {}), daily = store.get('daily', {});
+    const items = [];
+    for (let d = n - 1; d >= 1; d--) {
+      const r = done[d] || daily[d], s = r && r.answers.reduce((x, a) => x + a.p, 0);
+      items.push(`<button class="small" data-day="${d}"><span>#${d}<br><span class="note">${showDate(d)}</span></span><span>${r ? num(s * 10) + 'm' : '▶'}</span></button>`);
+    }
+    panel(`<h1>ARCHIVE</h1>${items.length ? `<div class="list">${items.join('')}</div>` : '<p>No past advances yet. Today is the first. Come back tomorrow to replay it here.</p>'}`);
+  },
+  stats: () => {
+    const s = store.get('stats', { rounds: 0, points: 0, best: 0, tiers: {} }), daily = store.get('daily', {});
+    let streak = 0, d = today(); if (!daily[d]) d--;
+    while (daily[d]) { streak++; d--; }
+    panel(`<h1>SERVICE RECORD</h1><table><tr><td>Rounds finished</td><td>${s.rounds}</td></tr><tr><td>Daily streak</td><td>${streak}</td></tr><tr><td>Best advance</td><td>${num(s.best * 10)}m</td></tr><tr><td>Average advance</td><td>${s.rounds ? num(Math.round(s.points / s.rounds) * 10) : 0}m</td></tr>
+      ${[100, 85, 60, 30, 10, 0].map((t) => `<tr class="t${t}"><td style="color:var(--t)">${TIERS[t]}</td><td>${s.tiers[t] || 0}</td></tr>`).join('')}</table><p class="note">Saved in this browser only.</p>`);
+  },
+  settings: () => {
+    panel(`<h1>SETTINGS</h1><label class="set">Sound<input type="checkbox" id="s1" ${settings.sound ? 'checked' : ''}></label>
+      <label class="set">Reduce motion<input type="checkbox" id="s2" ${settings.still ? 'checked' : ''}></label>
+      <label class="set">Thermal view<select id="s3">${[['green', 'Green'], ['white', 'White hot'], ['black', 'Black hot']].map(([v, t]) => `<option value="${v}" ${settings.palette === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`);
+    $('#s1').onchange = (e) => { settings.sound = e.target.checked; applySettings(); };
+    $('#s2').onchange = (e) => { settings.still = e.target.checked; applySettings(); };
+    $('#s3').onchange = (e) => { settings.palette = e.target.value; applySettings(); };
+  },
+  how: () => panel(`<h1>HOW TO PLAY</h1><p>You get 7 prompts, such as “Name a British tank of the Second World War”. You have 3 seconds to read each one, then 25 seconds to answer.</p>
+    <p>Type one answer and press FIRE. Wrong answers cost nothing, so keep trying until time runs out. Small spelling mistakes are forgiven, but numbers must be right.</p>
+    <h2>Rarer answers go further</h2><table>${[100, 85, 60, 30, 10].map((t) => `<tr class="t${t}"><td style="color:var(--t)">${EMOJI[t]} ${TIERS[t]}</td><td>${t} pts · ${num(t * 10)}m</td></tr>`).join('')}</table>
+    <p>A perfect round is 700 points, which takes your tank ${num(GOAL)}m to the enemy HQ.</p><p>Everyone gets the same daily advance, and a new one starts at midnight where you are.</p>`),
+  sources: () => panel(`<h1>SOURCES</h1><p>Accepted answers come from the category listings and article titles on English Wikipedia (${esc(data.source.dump)} copy). Every answer in your results links to its article, so you can check it.</p>
+    <h2>How rarity is set</h2><p>Within each prompt, answers are ranked by how many times people opened their Wikipedia article in ${esc(data.source.views)}. The most-read answers score 10. The least-read score 100. It measures how much people look something up, not how many players typed it.</p>
+    <h2>Limits</h2><p>Wikipedia has gaps and mistakes, so a correct answer may sometimes be refused.</p>
+    <h2>Credits</h2><p>Titles and short descriptions are from <a href="https://en.wikipedia.org/" target="_blank" rel="noopener">Wikipedia</a>, under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. View counts are from the <a href="https://dumps.wikimedia.org/other/pageview_complete/readme.html" target="_blank" rel="noopener">Wikimedia page-view files</a>. Fonts: VT323 and Press Start 2P, under the SIL Open Font License.</p>
+    <p>Militarium is an unofficial fan game inspired by <a href="https://krillion.io/" target="_blank" rel="noopener">Krillion</a>. It is not connected to Krillion or to Wikipedia.</p>
+    <h2>Privacy</h2><p>There are no accounts, adverts or tracking scripts. Your scores and settings stay in this browser. The site is hosted by GitHub Pages, which may log visitors’ IP addresses.</p>`),
+};
+
+function menu() {
+  const items = [['daily', 'Daily advance'], ['unlimited', '∞ Unlimited'], ['cats', 'Category rounds'], ['archive', 'Archive'], ['stats', 'Service record'], ['settings', 'Settings'], ['how', 'How to play'], ['sources', 'Sources and privacy'], ['home', 'Home']];
+  dialog.innerHTML = `<h1>MENU</h1>${round && document.body.classList.contains('playing') ? '<p class="note">The clock keeps running while this menu is open.</p>' : ''}${items.map(([g, t]) => `<button class="small" data-go="${g}">${t}</button>`).join('')}<button class="small" data-close>✕ Close</button>`;
+  dialog.showModal();
+}
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) { if (e.target === dialog) dialog.close(); return; }
+  sound.unlock();
+  if (b.dataset.close !== undefined) return dialog.close();
+  if (!data) return;
+  if (b.dataset.go) { if (dialog.open) dialog.close(); if (!['daily', 'unlimited'].includes(b.dataset.go)) round = null; pages[b.dataset.go](); }
+  else if (b.dataset.cat) start('category', { cat: b.dataset.cat });
+  else if (b.dataset.day) start('archive', { day: +b.dataset.day });
+});
+$('#menuBtn').onclick = () => data && menu();
+$('#soundBtn').onclick = () => { settings.sound = !settings.sound; applySettings(); };
+
+applySettings();
+show('<div class="title"><h1 class="logo">MILITARIUM</h1><p class="sub">WARMING UP…</p></div>');
+try {
+  const res = await fetch('data/game.json');
+  if (!res.ok) throw new Error(res.status);
+  data = await res.json();
+  known = new Set(data.entities.flatMap((e) => [key(e.t), ...e.a]));
+  home();
+} catch (e) {
+  console.error(e);
+  show('<div class="title"><h1 class="logo">MILITARIUM</h1><p class="tag">The question file did not load. Check your connection and reload the page.</p></div>');
+}
