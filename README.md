@@ -19,7 +19,8 @@ There is no build step: the site is plain HTML, CSS and JavaScript.
 - **Gaps and mistakes** in those categories are fixed by hand: `MORE` and `OMIT` in `tools/prompts.mjs`, and `tools/drop.txt`.
 - **Other spellings and names** are Wikipedia's own redirects, plus short forms ("F-22", "Raptor").
 - **Rarity** ranks each prompt's answers by Wikipedia page views in November 2026, redirects included:
-  most-viewed 15% = 10 points, next 25% = 30, next 30% = 60, next 22% = 85, last 8% = 100.
+  most-viewed 15% = 10 points, next 25% = 30, next 30% = 60, the rest = 85. The least-viewed answer = 100, plus up to two more within 10% of its views.
+- **Misspellings** of an accepted answer get a "Did you mean" offer. Only misspellings that Wikipedia itself redirects count straight away.
 
 Titles and short descriptions are from Wikipedia, under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Fonts are under the SIL Open Font License (`fonts/`).

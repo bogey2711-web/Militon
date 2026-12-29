@@ -1,10 +1,10 @@
 [
 ["armour-ww2-uk","churchill","Churchill tank"],["armour-ww2-uk","Cromwell","Cromwell tank"],["armour-ww2-uk","matilda 2","Matilda II"],["armour-ww2-uk","firefly","Sherman Firefly"],["armour-ww2-uk","leopard 2",null],["armour-ww2-uk","tiger",null],
-["armour-ww2-de","tiger","Tiger I"],["armour-ww2-de","king tiger","Tiger II"],["armour-ww2-de","panzer 4","Panzer IV"],["armour-ww2-de","pzkpfw iii","Panzer III"],["armour-ww2-de","panthr","Panther tank"],["armour-ww2-de","T-34",null],["armour-ww2-de","M1 Abrams",null],
+["armour-ww2-de","tiger","Tiger I"],["armour-ww2-de","king tiger","Tiger II"],["armour-ww2-de","panzer 4","Panzer IV"],["armour-ww2-de","pzkpfw iii","Panzer III"],["armour-ww2-de","panthr",null],["armour-ww2-de","T-34",null],["armour-ww2-de","M1 Abrams",null],
 ["armour-ww2-su","t34","T-34"],["armour-ww2-su","t-72",null],["armour-ww2-us","sherman","M4 Sherman"],["armour-ww2-us","pershing","M26 Pershing"],
 ["armour-mbt","leopard 2","Leopard 2"],["armour-mbt","challenger 2","Challenger 2"],["armour-mbt","abrams","M1 Abrams"],["armour-mbt","T-90","T-90"],["armour-mbt","merkava","Merkava"],["armour-mbt","main battle tank",null],["armour-mbt","tank",null],
 ["armour-ifv","bradley","M2 Bradley"],["armour-ifv","warrior","FV510 Warrior"],["armour-ifv","bmp2","BMP-2"],["armour-apc","m113","M113 armored personnel carrier"],
-["aircraft-ww2-uk-ftr","spitfire","Supermarine Spitfire"],["aircraft-ww2-uk-ftr","huricane","Hawker Hurricane"],["aircraft-ww2-uk-ftr","mustang",null],
+["aircraft-ww2-uk-ftr","spitfire","Supermarine Spitfire"],["aircraft-ww2-uk-ftr","huricane",null],["aircraft-ww2-uk-ftr","mustang",null],
 ["aircraft-ww2-de-ftr","me 109","Messerschmitt Bf 109"],["aircraft-ww2-de-ftr","fw190","Focke-Wulf Fw 190"],["aircraft-ww2-us-ftr","mustang","North American P-51 Mustang"],["aircraft-ww2-us-ftr","p-47","Republic P-47 Thunderbolt"],
 ["aircraft-stealth","f22","Lockheed Martin F-22 Raptor"],["aircraft-stealth","nighthawk","Lockheed F-117 Nighthawk"],["aircraft-attack-heli","apache","Boeing AH-64 Apache"],["aircraft-attack-heli","hind","Mil Mi-24"],
 ["aircraft-ww2-uk-bmr","lancaster","Avro Lancaster"],["aircraft-ww2-us-bmr","flying fortress","Boeing B-17 Flying Fortress"],

@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { key, distance, findAnswer } from '../js/match.js';
+import { key, distance, findAnswer, suggest } from '../js/match.js';
 
 const data = JSON.parse(fs.readFileSync(new URL('../data/game.json', import.meta.url)));
 const known = new Set(data.entities.flatMap((e) => [key(e.t), ...e.a]));
 const prompt = (id) => data.prompts.find((p) => p.id === id);
-const ask = (id, text) => { const r = findAnswer(text, prompt(id).items, data.entities, known); return r && data.entities[r[0]].t; };
+const ask = (id, text) => { const r = findAnswer(text, prompt(id).items, data.entities); return r && data.entities[r[0]].t; };
 
 test('keys ignore case, accents, punctuation and number style', () => {
   assert.equal(key('Pz.Kpfw. IV'), key('pzkpfw 4'));
@@ -19,6 +19,23 @@ test('distance counts swapped letters once', () => { assert.equal(distance('tige
 // [prompt, typed, expected article title, or null when it must be refused]
 const cases = JSON.parse(fs.readFileSync(new URL('./answers.json', import.meta.url)));
 for (const [id, typed, want] of cases) test(`${id}: "${typed}" -> ${want}`, () => assert.equal(ask(id, typed), want));
+
+// [prompt, typed, "Did you mean" title, or null when nothing may be offered]
+const typos = [['armour-ww2-de', 'panthr', 'Panther tank'], ['armour-ww2-uk', 'churchil', 'Churchill tank'], ['aircraft-ww2-uk-ftr', 'huricane', 'Hawker Hurricane'], ['ships-bb-de', 'scharnhorts', 'German battleship Scharnhorst'], ['equipment-siege', 'trebuche', 'Trebuchet'],
+  ['armour-ww2-uk', 'tiger', null], ['armour-ww2-su', 't-72', null], ['armour-mbt', 'leopard 9', null], ['armour-mbt', 'qqqqqqqq', null]];
+for (const [id, typed, want] of typos) test(`${id}: "${typed}" offers ${want}`, () => {
+  assert.equal(ask(id, typed), null);
+  const r = suggest(typed, prompt(id).items, data.entities, known);
+  assert.equal(r && data.entities[r[0]].t, want);
+});
+
+test('one answer scores 100, or up to three very close ones', () => {
+  for (const p of data.prompts) {
+    const top = p.items.filter((i) => i[1] === 100).map((i) => data.entities[i[0]].v), least = Math.min(...p.items.map((i) => data.entities[i[0]].v));
+    assert.ok(top.length >= 1 && top.length <= 3, p.id);
+    assert.ok(top.every((v) => v <= least * 1.1), p.id);
+  }
+});
 
 test('data is complete and consistent', () => {
   assert.equal(data.prompts.length, 140);
@@ -33,7 +50,7 @@ test('data is complete and consistent', () => {
   }
 });
 test('every full title is accepted for its own prompt', () => {
-  for (const p of data.prompts) for (const [e] of p.items) assert.ok(findAnswer(data.entities[e].t, p.items, data.entities, known), `${p.id}: ${data.entities[e].t}`);
+  for (const p of data.prompts) for (const [e] of p.items) assert.ok(findAnswer(data.entities[e].t, p.items, data.entities), `${p.id}: ${data.entities[e].t}`);
 });
 test('each day has 7 different prompts in the right mix, and 20 days use all 140', () => {
   for (const day of data.schedule) {

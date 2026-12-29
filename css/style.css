@@ -57,6 +57,7 @@ a{color:var(--hot)}
 .field::placeholder{color:#7fa58a}
 .go{height:56px;background:var(--fire);color:#160500;border:2px solid #160500;box-shadow:0 4px 0 #9a3a14;padding:0 13px;font-size:24px;letter-spacing:1px}
 .bar{grid-column:1/-1;height:5px;background:#0009}.bar i{display:block;height:100%;background:var(--hot);transform-origin:left}
+.mean{font:inherit;color:var(--text);background:var(--bg);border:2px solid var(--warn);padding:6px 10px;min-height:40px;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
 .shake{animation:shake .25s}@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 .hit{background:var(--bg);clip-path:var(--notch);border-left:8px solid var(--t);padding:14px 18px}
 .hit h2{font-weight:400;margin:2px 0;font-size:32px;line-height:1.1;overflow-wrap:anywhere}.hit p{margin:4px 0}

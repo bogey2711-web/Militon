@@ -18,7 +18,7 @@ const START = '2026-12-29', DAYS = 1000;
 
 // Prompts whose answers are types of thing, where a plain-language title is a real answer.
 const TYPES = new Set(['equipment-sword', 'equipment-polearm', 'equipment-siege', 'equipment-musket', 'equipment-helmet', 'ships-types']);
-const NOT_ANSWERS = /^(Lists? of|Comparison of|History of|Development of|Design of|Operators of|Variants of|Tanks (in|of) |Outline of|Index of|Timeline|Origin of|Proposed |Coat of arms|Flag and|Seal (of|and)|Emblem of|Symbols of|Sinking of|Capture of|Loss of|Last battle|Attacks? on|Glossary|Classification of|Swords? of|Sabre of|Sword and|Sword hunt|Elizabeth Sword)|\b(variants|operators|operational history|in service with|comparison|designation systems?|by country|order of battle|accidents and incidents|family of|tanks in |controversy|replacement program|programme?|Regiment|Squadron|Corporation|Company|Museum)\b/i;
+const NOT_ANSWERS = /^(Lists? of|Comparison of|History of|Development of|Design of|Operators of|Variants of|Tanks (in|of) |Outline of|Index of|Timeline|Origin of|Proposed |Coat of arms|Flag and|Seal (of|and)|Emblem of|Symbols of|Sinking of|Capture of|Loss of|Last battle|Attacks? on|Glossary|Classification of|Swords? of|Sabre of|Sword and|Sword hunt|Elizabeth Sword)|\b(variants|operators|operational (?:history|service)|procurement|missile tests?$|in Australian service|in service with|comparison|designation systems?|by country|order of battle|accidents and incidents|family of|tanks in |controversy|replacement program|programme?|Regiment|Squadron|Corporation|Company|Museum)\b/i;
 const roots = new Set(raw.prompts.flatMap((p) => p.any));
 // Articles about people, places, engines, films and so on, judged by Wikipedia's own short description.
 const OFF_TOPIC = /\b(politician|engineer|officer|pilot|author|king|saint|novel|films?|(television|TV|book|comic) series|song|album|musical|(video|board) game|company|manufacturer|monument|memorial|village|town|city|crash|accident|incident|shooting|shootout|shootings|massacre|murders?|murderer|killings?|homicide|familicide|terrorist|terror attack|attacks? in|attacks on|civilian attack|battle (of|in|between)|single by|book by|reactor|airport|state park|park in|organi[sz]ation|commission|crisis|dispute|naval operation|naval mission|voyage|cartridge|typology|martial art|swordsmith|circumnavigation|trip by|military unit|headquarters|insignia|award|artist|strategy|tactics?|naval warfare|character|index of articles|specification|ufos?|dogfights|guidance computer|communication system|military offensive technology|sailing rig|(tank|aircraft|vehicle|diesel|petrol|gasoline|V8|V12) engine|(?<!anti-)tank gun|suspension|coat of arms|training manual|preserved)\b/i;
@@ -84,7 +84,7 @@ const prompts = raw.prompts.map((p) => {
   const byHand = new Set(p.add || []);
   let ids = p.pages.filter((id) => {
     const t = raw.pages[id].t;
-    if (OMIT[p.id]?.test(t)) return false;
+    if (OMIT[p.id]?.test(`${t} | ${raw.pages[id].d}`)) return false;
     if (byHand.has(t)) return true;
     if (dropAll.has(t) || NOT_ANSWERS.test(t) || (re && !re.test(t)) || roots.has(t) || roots.has(t + 's') || OFF_TOPIC.test(raw.pages[id].d)) return false;
     if (/^(Overview of|Ship |Type of|Topics)/.test(raw.pages[id].d) && !TYPES.has(p.id)) return !/^(Overview|Topics)/.test(raw.pages[id].d);
@@ -94,7 +94,9 @@ const prompts = raw.prompts.map((p) => {
   const items = ids.map(entity).sort((a, b) => entities[b].v - entities[a].v);
   const n = items.length;
   if (n < 8) problems.push(`${p.id}: only ${n} answers`);
-  const tier = (i) => { const q = (i + 0.5) / n; return q < 0.15 ? 10 : q < 0.4 ? 30 : q < 0.7 ? 60 : q < 0.92 ? 85 : 100; };
+  // One answer is worth 100: the least viewed. Up to two more join it if their views are within 10% of it.
+  const least = entities[items[n - 1]].v;
+  const tier = (i) => { const q = (i + 0.5) / n; return i >= n - 3 && entities[items[i]].v <= least * 1.1 ? 100 : q < 0.15 ? 10 : q < 0.4 ? 30 : q < 0.7 ? 60 : 85; };
   return { id: p.id, c: p.c, q: p.q, n: p.n, items: items.map((e, i) => [e, tier(i)]) };
 });
 

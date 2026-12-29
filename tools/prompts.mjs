@@ -91,7 +91,7 @@ f('grumman', 'Name a Grumman aircraft', 'civil ones count too', ['Grumman aircra
 f('messer', 'Name a Messerschmitt aircraft', 'prototypes count', 'Messerschmitt aircraft');
 f('junkers', 'Name a Junkers aircraft', 'civil ones count too', 'Junkers aircraft');
 f('mitsu', 'Name a Mitsubishi aircraft', 'civil ones count too', 'Mitsubishi aircraft');
-f('dassault', 'Name a Dassault aircraft', 'civil ones count too', 'Dassault aircraft');
+f('dassault', 'Name a Dassault aircraft', 'the firm’s earlier Bloch aircraft count too', ['Dassault aircraft']);
 f('glider', 'Name a military glider', 'any country, any year', 'Military gliders');
 
 const s = cat('ships');
@@ -153,7 +153,7 @@ e('mrl', 'Name a multiple rocket launcher', 'any country, any year', 'Multiple r
 e('atgun', 'Name an anti-tank gun', 'any country, any year', 'Anti-tank guns');
 e('launcher', 'Name a shoulder-fired rocket launcher or recoilless weapon', 'guided missiles do not count', ['Anti-tank rockets', 'Recoilless rifles', 'Rocket-propelled grenade launchers'], { not: ['Anti-tank guided missiles', 'Surface-to-air missiles'] });
 e('musket', 'Name a musket, flintlock or muzzle-loading gun', 'hand-held firearms, any country', ['Muskets', 'Rifled muskets', 'Muzzleloaders', 'Flintlock firearms']);
-e('siege', 'Name a siege engine or piece of ancient artillery', 'types, not named examples', ['Siege engines', 'Ancient artillery', 'Medieval artillery']);
+e('siege', 'Name a siege engine or piece of ancient artillery', 'types and famous examples both count', ['Siege engines', 'Ancient artillery', 'Medieval artillery']);
 e('helmet', 'Name a combat helmet', 'any country, any era', ['Combat helmets', 'Medieval helmets', 'Ancient helmets', 'Ancient Greek helmets', 'Ancient Roman helmets']);
 e('polearm', 'Name a polearm or spear', 'any country, any era', ['Polearms', 'Spears']);
 e('sword', 'Name a type of sword or dagger', 'not a famous individual sword', ['Daggers', 'Ancient swords', 'European swords', 'Asian swords', 'African swords', 'Japanese sword types', 'Middle Eastern swords', 'Medieval European swords', 'Early Modern European swords', 'Renaissance-era swords', 'Modern European swords'], { not: ['Mythological swords', 'Fictional swords', 'Individual Japanese swords'] });
@@ -203,20 +203,50 @@ const MORE = {
   'equipment-atgun': ['Ordnance QF 17-pounder', 'Ordnance QF 2-pounder', 'Ordnance QF 6-pounder', '8.8 cm Flak 18/36/37/41', '37 mm gun M3'],
   'equipment-musket': ['Arquebus', 'Musket'],
   'equipment-polearm': ['Spear'],
+  'equipment-sword': ['Dagger'],
   'equipment-helmet': ['Morion (helmet)'],
 };
 for (const p of P) if (MORE[p.id]) p.add = [...(p.add || []), ...MORE[p.id]];
-// Titles that sit in a category above but do not fit the wording of the prompt.
+// Articles that sit in a category above but do not fit the wording of the prompt. Tested against "Title | short description".
 export const OMIT = {
   'ships-uboat-type': /^(Type 0\d\d|Japanese|Type [A-FJ]\d? submarine|Type A Mod|Type Large MS)/,
-  'aircraft-aew': /^Ilyushin Il-76$/,
-  'aircraft-cold-uk': /^Hawker Sea Fury$/,
+  'aircraft-aew': /^Ilyushin Il-76 \|/,
+  'aircraft-cold-uk': /^Hawker Sea Fury \|/,
   'ships-bb-jp': /aircraft carrier/,
-  'ships-ca-de': /^(Geier \(freighter)/,
   'ships-raider': /crisis|Sinking/,
+  // Wikipedia files the aircraft of firms bought later, or of a parent company, under the maker's name too
+  'aircraft-lockheed': /^(?!.*(Lockheed|General Dynamics F-16|A-12 Avenger|MV-75))/,
+  'aircraft-boeing': /^(?!.*(Boeing|McDonnell Douglas))/,
+  'aircraft-hawker': /^(?!.*(Hawker|Harrier))/,
+  'aircraft-messer': /^(?!(.*Messerschmitt|BFW M))/,
+  'aircraft-mitsu': /^Kawanishi/,
+  'aircraft-grumman': /^(?!.*Grumman|Northrop B-2|L3Harris EA-37B)/,
+  'aircraft-junkers': /^Colombian/,
+  'aircraft-dehav': /^(Hawker|British Aerospace|Canadair|Thruxton|Cierva)/,
+  'aircraft-mil-heli': /^(Proxflyer|Unmanned Combat Armed Rotorcraft)/,
+  'aircraft-vtol': /^Koun|helicopter aircraft$/,
+  'armour-ww2-uk': /^FV300 Series/,
+  'armour-ifv': /^(Sulu|Chaiseri|METİ|FV432|Bushmaster|BTR-3|K200|VPK-7829)|[Ii]nfantry mobility|multipurpose all-terrain/,
+  'armour-spaag': /^Type 96 AA gun prime mover/,
+  'armour-se': /[Cc]oastal artillery/,
+  'ships-bb-uk': /[Ss]hip of the line/,
+  'ships-bb-us': /^SMS/,
+  'ships-cv-us': /^(HMS|French|Spanish)/,
+  'ships-cv-uk': /^(HMS Orlionoch|HMS Aladar|(MV |SS )?Empire Mac)/,
+  'ships-cv-jp': /destroyers?\b|Destroyer of|fleet oiler|Haruna-class|Shirane-class/,
+  'ships-dd-us': /(German|Australian|Japan|Italian|Argentin|Brazil|Spanish|South Korean|Turkish|Greek|Norwegian|Taiwan|Republic of China|Mexican|Pakistan)/,
+  'ships-dd-jp': /(patrol|torpedo) boat/,
+  'ships-corvette': /brig|patrol vessel|gunboat/,
+  'ships-ca-us': /[Gg]unboat|^(USS (Maine|Vesuvius|Mayflower|Panther)|SS )/,
+  'ships-ca-jp': /Maru/,
+  'ships-ca-de': /^SS |^Geier/,
+  'ships-hospital': /^USS Qui Vive/,
+  'ships-sol-uk': /storeship/,
+  'equipment-launcher': /^Sondergerät/,
 };
 // Short names people say, where they are not part of a Wikipedia title or redirect.
 export const NICKNAMES = {
+  'Matilda II': ['Matilda', 'Matilda tank'], 'Fairey Battle': ['Battle'], 'Carl Gustaf 8.4 cm recoilless rifle': ['Carl Gustaf', 'Carl Gustav'], 'Submarine': ['U-boat'],
   'Char D2': ['D2'], 'ShinMaywa US-2': ['US-2'], 'Mk 153 Shoulder-Launched Multipurpose Assault Weapon': ['SMAW'], 'Type II submarine': ['Type II', 'Type 2'], 'Aircraft carrier': ['Carrier'],
   'Sherman Firefly': ['Firefly'], 'M3 Lee': ['Grant', 'Lee'], 'M4 Sherman': ['Sherman'], 'Type 97 Chi-Ha medium tank': ['Type 97'], 'Flakpanzer Gepard': ['Gepard'],
   'Panzerkampfwagen E-100': ['E-100', 'E100'], 'British heavy tanks of the First World War': ['Mark I', 'Mark I tank', 'Mark II tank', 'Mark III tank', 'Mother'], 'Renault FT': ['FT-17', 'Renault FT-17'],

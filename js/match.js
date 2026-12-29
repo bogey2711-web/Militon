@@ -43,20 +43,29 @@ const digits = (k) => (k.match(/\d+/g) || []).join(',');
 const letters = (k) => k.replace(/\d+/g, '');
 
 /**
- * Find the accepted answer a player meant, or null.
+ * Find the accepted answer that was typed, or null. Spelling must be right (see suggest).
  * items: [entityId, tier][]; entities: {t, v, a}[]. When a short name fits several
  * answers, the most-viewed (so lowest-scoring) one is used.
- * known: Set of every key in the game, so a real but wrong answer is never "corrected".
  */
-export function findAnswer(input, items, entities, known) {
+export function findAnswer(input, items, entities) {
   const k = key(input);
   if (k.length < 2) return null;
   let best = null;
   const better = (it) => !best || entities[it[0]].v > entities[best[0]].v;
   for (const it of items) if (key(entities[it[0]].t) === k) return it;
   for (const it of items) if (entities[it[0]].a.includes(k) && better(it)) best = it;
-  if (best) return best;
-  if (known && known.has(k)) return null;
+  return best;
+}
+
+/**
+ * The accepted answer to offer as "Did you mean", or null if nothing is close enough.
+ * known: Set of every key in the game, so a real but wrong answer never gets a suggestion.
+ */
+export function suggest(input, items, entities, known) {
+  const k = key(input);
+  let best = null;
+  const better = (it) => !best || entities[it[0]].v > entities[best[0]].v;
+  if (known.has(k)) return null;
   const len = letters(k).length;
   if (len < 5) return null;
   const max = len >= 9 ? 2 : 1;

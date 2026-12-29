@@ -1,4 +1,4 @@
-import { findAnswer, key } from './match.js';
+import { findAnswer, suggest, key } from './match.js?v=2';
 import { Scene, GOAL, ZONES, zoneAt } from './scene.js';
 import { sound } from './sound.js';
 
@@ -136,7 +136,7 @@ function ask() {
   $('#live').textContent = `Prompt ${i + 1} of ${PER_ROUND}. ${p.q}. ${p.n || ''}`;
   input.focus();
   const opens = round.began + READ_MS, ends = opens + SECONDS * 1000;
-  let ready = false, last = SECONDS;
+  let ready = false, last = SECONDS, offer = null; // offer: the "did you mean" on screen
   const step = () => {
     const now = Date.now();
     if (!ready && now >= opens) { ready = true; input.placeholder = 'type your answer'; sound.go(); }
@@ -154,15 +154,22 @@ function ask() {
     const text = input.value.trim();
     if (!text) return;
     if (!ready) { msg.textContent = 'hold fire… read the prompt'; return; }
-    const found = findAnswer(text, p.items, data.entities, known);
-    if (found) return resolve(p, found, text);
+    const found = findAnswer(text, p.items, data.entities) || (offer?.text === text && offer.item);
+    if (found) return resolve(p, found);
+    const item = suggest(text, p.items, data.entities, known);
+    offer = item && { text, item };
+    if (item) {
+      msg.innerHTML = `Did you mean: <button type="button" class="mean">${esc(data.entities[item[0]].t)}</button>?`;
+      $('.mean').onclick = () => { if (Date.now() < ends) resolve(p, item); };
+      return;
+    }
     msg.textContent = `“${text}”: no contact. try again`;
     input.select(); sound.miss();
     form.classList.remove('shake'); void form.offsetWidth; form.classList.add('shake');
   };
 }
 
-function resolve(p, item, text) {
+function resolve(p, item) {
   clearInterval(tick);
   const points = item ? item[1] : 0;
   round.answers.push({ p: points, e: item ? data.entities[item[0]].t : null });
@@ -264,11 +271,11 @@ const pages = {
     $('#s3').onchange = (e) => { settings.palette = e.target.value; applySettings(); };
   },
   how: () => panel(`<h1>HOW TO PLAY</h1><p>You get 7 prompts, such as “Name a British tank of the Second World War”. You have 3 seconds to read each one, then 25 seconds to answer.</p>
-    <p>Type one answer and press FIRE. Wrong answers cost nothing, so keep trying until time runs out. Small spelling mistakes are forgiven, but numbers must be right.</p>
+    <p>Type one answer and press FIRE. Wrong answers cost nothing, so keep trying until time runs out. If you make a small spelling mistake, the game asks “Did you mean…?”. Tap the name, or press FIRE again, to accept it. The clock keeps running.</p>
     <h2>Rarer answers go further</h2><table>${[100, 85, 60, 30, 10].map((t) => `<tr class="t${t}"><td style="color:var(--t)">${EMOJI[t]} ${TIERS[t]}</td><td>${t} pts · ${num(t * 10)}m</td></tr>`).join('')}</table>
     <p>A perfect round is 700 points, which takes your tank ${num(GOAL)}m to the enemy HQ.</p><p>Everyone gets the same daily advance, and a new one starts at midnight where you are.</p>`),
   sources: () => panel(`<h1>SOURCES</h1><p>Accepted answers come from the category listings and article titles on English Wikipedia (${esc(data.source.dump)} copy). Every answer in your results links to its article, so you can check it.</p>
-    <h2>How rarity is set</h2><p>Within each prompt, answers are ranked by how many times people opened their Wikipedia article in ${esc(data.source.views)}. The most-read answers score 10. The least-read score 100. It measures how much people look something up, not how many players typed it.</p>
+    <h2>How rarity is set</h2><p>Within each prompt, answers are ranked by how many times people opened their Wikipedia article in ${esc(data.source.views)}. The most-read answers score 10. The least-read one scores 100, or up to three if their numbers are very close. It measures how much people look something up, not how many players typed it.</p>
     <h2>Limits</h2><p>Wikipedia has gaps and mistakes, so a correct answer may sometimes be refused.</p>
     <h2>Credits</h2><p>Titles and short descriptions are from <a href="https://en.wikipedia.org/" target="_blank" rel="noopener">Wikipedia</a>, under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. View counts are from the <a href="https://dumps.wikimedia.org/other/pageview_complete/readme.html" target="_blank" rel="noopener">Wikimedia page-view files</a>. Fonts: VT323 and Press Start 2P, under the SIL Open Font License.</p>
     <p>Militon is an unofficial fan game inspired by <a href="https://krillion.io/" target="_blank" rel="noopener">Krillion</a>. It is not connected to Krillion or to Wikipedia.</p>
@@ -297,7 +304,7 @@ $('#soundBtn').onclick = () => { settings.sound = !settings.sound; applySettings
 applySettings();
 show('<div class="title"><h1 class="logo">MILITON</h1><p class="sub">WARMING UP…</p></div>');
 try {
-  const res = await fetch('data/game.json');
+  const res = await fetch('data/game.json?v=2');
   if (!res.ok) throw new Error(res.status);
   data = await res.json();
   known = new Set(data.entities.flatMap((e) => [key(e.t), ...e.a]));
