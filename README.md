@@ -16,6 +16,7 @@ There is no build step: the site is plain HTML, CSS and JavaScript.
 ## Where the answers come from
 
 - **Accepted answers** are articles in the English Wikipedia categories listed in `tools/prompts.mjs`.
+- **Gaps and mistakes** in those categories are fixed by hand: `MORE` and `OMIT` in `tools/prompts.mjs`, and `tools/drop.txt`.
 - **Other spellings and names** are Wikipedia's own redirects, plus short forms ("F-22", "Raptor").
 - **Rarity** ranks each prompt's answers by Wikipedia page views in November 2026, redirects included:
   most-viewed 15% = 10 points, next 25% = 30, next 30% = 60, next 22% = 85, last 8% = 100.

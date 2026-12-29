@@ -2,16 +2,26 @@
 // usage: node tools/build.mjs WORKDIR [--report]
 import fs from 'node:fs';
 import { key } from '../js/match.js';
+import PROMPTS, { NICKNAMES, OMIT } from './prompts.mjs';
 
 const dir = process.argv[2], report = process.argv.includes('--report');
 const raw = JSON.parse(fs.readFileSync(`${dir}/raw.json`, 'utf8'));
+// Wording and hand-picked titles come straight from prompts.mjs, so changing them needs only this step.
+const byTitle = new Map(Object.entries(raw.pages).map(([id, x]) => [x.t, id]));
+for (const p of raw.prompts) {
+  const { q, n, re, add = [] } = PROMPTS.find((x) => x.id === p.id);
+  Object.assign(p, { q, n, re, add });
+  for (const t of add) { const id = byTitle.get(t); if (!id) console.error('NOT FOUND', p.id, t); else if (!p.pages.includes(id)) p.pages.push(id); }
+}
 const views = new Map(fs.readFileSync(`${dir}/views.tsv`, 'utf8').trim().split('\n').map((l) => l.split('\t')).map(([t, n]) => [t.replace(/_/g, ' '), +n]));
 const START = '2026-12-29', DAYS = 1000;
 
 // Prompts whose answers are types of thing, where a plain-language title is a real answer.
-const TYPES = new Set(['equipment-sword', 'equipment-polearm', 'equipment-siege', 'equipment-musket', 'equipment-helmet']);
-const NOT_ANSWERS = /^(Lists? of|Comparison of|History of|Development of|Design of|Operators of|Variants of|Tanks (in|of) |Outline of|Index of|Timeline|Origin of|Proposed )|\b(variants|operators|operational history|in service with|comparison|designation systems?|by country|order of battle|accidents and incidents|family of|tanks in |controversy|replacement program|programme?|Regiment|Squadron|Corporation|Company|Museum)\b/i;
-const rootKeys = new Set(raw.prompts.flatMap((p) => p.cats).map((c) => c.replace(/_/g, ' ')));
+const TYPES = new Set(['equipment-sword', 'equipment-polearm', 'equipment-siege', 'equipment-musket', 'equipment-helmet', 'ships-types']);
+const NOT_ANSWERS = /^(Lists? of|Comparison of|History of|Development of|Design of|Operators of|Variants of|Tanks (in|of) |Outline of|Index of|Timeline|Origin of|Proposed |Coat of arms|Flag and|Seal (of|and)|Emblem of|Symbols of|Sinking of|Capture of|Loss of|Last battle|Attacks? on|Glossary|Classification of|Swords? of|Sabre of|Sword and|Sword hunt|Elizabeth Sword)|\b(variants|operators|operational history|in service with|comparison|designation systems?|by country|order of battle|accidents and incidents|family of|tanks in |controversy|replacement program|programme?|Regiment|Squadron|Corporation|Company|Museum)\b/i;
+const roots = new Set(raw.prompts.flatMap((p) => p.any));
+// Articles about people, places, engines, films and so on, judged by Wikipedia's own short description.
+const OFF_TOPIC = /\b(politician|engineer|officer|pilot|author|king|saint|novel|films?|(television|TV|book|comic) series|song|album|musical|(video|board) game|company|manufacturer|monument|memorial|village|town|city|crash|accident|incident|shooting|shootout|shootings|massacre|murders?|murderer|killings?|homicide|familicide|terrorist|terror attack|attacks? in|attacks on|civilian attack|battle (of|in|between)|single by|book by|reactor|airport|state park|park in|organi[sz]ation|commission|crisis|dispute|naval operation|naval mission|voyage|cartridge|typology|martial art|swordsmith|circumnavigation|trip by|military unit|headquarters|insignia|award|artist|strategy|tactics?|naval warfare|character|index of articles|specification|ufos?|dogfights|guidance computer|communication system|military offensive technology|sailing rig|(tank|aircraft|vehicle|diesel|petrol|gasoline|V8|V12) engine|(?<!anti-)tank gun|suspension|coat of arms|training manual|preserved)\b/i;
 
 const bare = (t) => t.replace(/\s*\([^)]*\)/g, '').trim();
 const KIND = '(?:super-heavy |heavy |light |medium |cruiser |infantry |main battle |amphibious |guided-missile |guided missile |ballistic missile |protected |armou?red |scout |training |coastal defence |auxiliary |sailing |escort |nuclear |attack |battle)?(?:tank destroyers?|tankettes?|tanks?|armou?red cars?|armou?red personnel carriers?|infantry fighting vehicles?|armou?red (?:fighting )?vehicles?|half-?tracks?|howitzers?|mortars?|(?:anti-tank |assault |machine |submachine )?guns?|(?:assault |sniper |anti-materiel |battle )?rifles?|pistols?|muskets?|helmets?|missiles?|torpedo(?:es)?|battleships?|battlecruisers?|cruisers?|destroyers?|frigates?|corvettes?|submarines?|(?:aircraft )?carriers?|ironclads?|monitors?|ships?(?: of the line)?|minesweepers?|minehunters?|minelayers?|landing (?:ship|craft)[\\w -]*|amphibious [\\w -]+|galleons?|carracks?|(?:multiple )?rocket launchers?|helicopters?|aircraft|bombers?|fighters?|gliders?)';
@@ -45,11 +55,13 @@ function names(title) {
   return out;
 }
 
+const SHOWN = { 'British heavy tanks of the First World War': 'Mark I tank' };
+const typeIds = new Set(raw.prompts.filter((p) => TYPES.has(p.id)).flatMap((p) => p.pages));
 const entities = [], index = new Map();
 function entity(id) {
   if (index.has(id)) return index.get(id);
   const p = raw.pages[id], keys = new Set();
-  for (const n of names(p.t)) if (!isGeneric(n)) keys.add(key(n));
+  for (const n of names(p.t)) if (!isGeneric(n) || typeIds.has(id)) keys.add(key(n));
   for (const [r0, frag] of p.r) {
     const r = r0.replace(/_/g, ' ');
     if (isGeneric(bare(r)) || /^(Lists? of|Category|History of)/.test(r)) continue;
@@ -57,27 +69,28 @@ function entity(id) {
     if (frag) { const w = new Set(bare(p.t).toLowerCase().split(/[^a-z0-9]+/).filter((x) => x.length > 1 && !GENERIC.has(x))); if (!r.toLowerCase().split(/[^a-z0-9]+/).some((x) => w.has(x))) continue; }
     for (const n of names(r)) if (!isGeneric(n)) keys.add(key(n));
   }
-  keys.delete(key(p.t));
+  for (const n of NICKNAMES[p.t] || []) keys.add(key(n));
+  keys.delete(key(SHOWN[p.t] || p.t));
   const v = [p.t, ...p.r.map(([r]) => r.replace(/_/g, ' '))].reduce((s, t) => s + (views.get(t) || 0), 0);
-  const e = { t: p.t, d: p.d && p.d.toLowerCase() !== 'none' ? p.d : '', v, a: [...keys].filter((k) => k.length > 1 && !/^\d+$/.test(k)) };
+  const e = { t: SHOWN[p.t] || p.t, d: p.d && p.d.toLowerCase() !== 'none' ? p.d : '', v, a: [...keys].filter((k) => k.length > 1 && (!/^\d+$/.test(k) || k === '88')) };
   index.set(id, entities.push(e) - 1);
   return index.get(id);
 }
 
+const dropAll = new Set(fs.readFileSync(new URL('./drop.txt', import.meta.url), 'utf8').trim().split('\n')); // titles that are not an answer to anything
 const problems = [];
 const prompts = raw.prompts.map((p) => {
-  const re = p.re && new RegExp(p.re), drop = new Set(p.drop || []);
+  const re = p.re && new RegExp(p.re);
+  const byHand = new Set(p.add || []);
   let ids = p.pages.filter((id) => {
     const t = raw.pages[id].t;
-    if (drop.has(t) || NOT_ANSWERS.test(t) || (re && !re.test(t)) || rootKeys.has(t) || rootKeys.has(t + 's') && !/class/.test(t)) return false;
+    if (OMIT[p.id]?.test(t)) return false;
+    if (byHand.has(t)) return true;
+    if (dropAll.has(t) || NOT_ANSWERS.test(t) || (re && !re.test(t)) || roots.has(t) || roots.has(t + 's') || OFF_TOPIC.test(raw.pages[id].d)) return false;
     if (/^(Overview of|Ship |Type of|Topics)/.test(raw.pages[id].d) && !TYPES.has(p.id)) return !/^(Overview|Topics)/.test(raw.pages[id].d);
     const words = bare(t).split(' ');
     return TYPES.has(p.id) || words.length < 2 || isGeneric(t) === false && words.slice(1).some((w) => /[A-Z0-9]/.test(w)) || /[A-Z]{2}|\d|-class/.test(words[0]) || !isGeneric(words.slice(1).join(' ')) || !isGeneric(words[0]);
-  }).filter((id) => !isGeneric(bare(raw.pages[id].t)) || TYPES.has(p.id));
-  for (const t of p.add || []) {
-    const id = Object.keys(raw.pages).find((i) => raw.pages[i].t === t);
-    if (!id) problems.push(`${p.id}: cannot add "${t}"`); else if (!ids.includes(id)) ids.push(id);
-  }
+  }).filter((id) => !isGeneric(bare(raw.pages[id].t)) || TYPES.has(p.id) || byHand.has(raw.pages[id].t) || /^(Panzer|IS-|Mark) ?[IVX\d]+$/.test(raw.pages[id].t));
   const items = ids.map(entity).sort((a, b) => entities[b].v - entities[a].v);
   const n = items.length;
   if (n < 8) problems.push(`${p.id}: only ${n} answers`);
