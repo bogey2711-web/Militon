@@ -1,7 +1,7 @@
 // Everyone's scores, kept in a Firebase Realtime Database. Only a count for each score is stored, nothing about players.
-// Paste the database address between the quotes, for example 'https://militon-default-rtdb.firebaseio.com'.
+// The address of the database. To use another one, see the README.
 // It is safe to publish: the rules in firebase-rules.json only let a count go up by one.
-const DATABASE = '';
+const DATABASE = 'https://militon-a4d8e-default-rtdb.europe-west1.firebasedatabase.app';
 
 export const online = !!DATABASE;
 const call = async (path, options) => {

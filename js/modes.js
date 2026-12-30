@@ -1,4 +1,4 @@
-import { areaAt } from './map.js?v=6';
+import { areaAt } from './map.js?v=7';
 // What each kind of round shows: its scene, its units, its zones, its “get ready” line and the facts along the way.
 // A fact is [how far, text, Wikipedia article or web address]. Each was checked against that source in December 2026.
 const num = (n) => Math.round(n).toLocaleString('en-GB');

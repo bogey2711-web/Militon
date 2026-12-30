@@ -47,7 +47,7 @@ Run the checks with `npm test`.
 
 ## Scores of all players
 
-The curve at the end of a round compares your score with everyone's, once a database is connected. Until then it uses the rounds saved in your own browser. To connect one:
+The curve at the end of a round compares your score with everyone's. The scores are kept in a Firebase database. If it cannot be reached, the curve uses the rounds saved in your own browser. To connect a different database:
 
 1. In the [Firebase console](https://console.firebase.google.com), create a project, then a **Realtime Database** (start in locked mode).
 2. Open its **Rules** tab, replace everything with the contents of `firebase-rules.json`, and publish.
