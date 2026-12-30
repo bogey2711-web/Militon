@@ -116,3 +116,5 @@ dialog .small{display:block;width:100%;text-align:left;margin-top:8px}
 .colour .meta{background:var(--bg)}
 .colour .crt{background:repeating-linear-gradient(0deg,#0000000d 0 1px,transparent 1px 3px)}
 @media (max-height:480px) and (orientation:landscape){.tag{display:none}.title{margin-top:14px}.home{gap:7px}.home .big{padding:7px}}
+.curve{margin:12px 0 4px;min-height:128px}.curve svg{display:block;width:100%;max-width:520px;height:auto}.curve p{margin:4px 0;color:var(--hot);letter-spacing:1px}.curve .note{color:var(--dim)}
+.curve text{font:14px VT323,monospace;fill:var(--dim)}.curve .you{fill:var(--fire)}

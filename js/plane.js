@@ -1,5 +1,5 @@
-import { PX, REV, rng, clamp, part, smooth, mix } from './draw.js?v=5';
-import { prop } from './props.js?v=5';
+import { PX, REV, rng, clamp, part, smooth, mix } from './draw.js?v=6';
+import { prop } from './props.js?v=6';
 // The jet climbs as you score: one unit of position is 10 feet of height, so a perfect round ends at 70,000 ft.
 // What the jet does for each score:
 //   0 engine coughs, smokes and loses height   10 lights the afterburner and climbs

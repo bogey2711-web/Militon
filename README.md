@@ -44,3 +44,13 @@ When you change a script or the data, raise the `?v=` number everywhere it appea
 The figure for land held by Russia in Ukraine in `js/modes.js` is from December 2026 and will need updating.
 
 Run the checks with `npm test`.
+
+## Scores of all players
+
+The curve at the end of a round compares your score with everyone's, once a database is connected. Until then it uses the rounds saved in your own browser. To connect one:
+
+1. In the [Firebase console](https://console.firebase.google.com), create a project, then a **Realtime Database** (start in locked mode).
+2. Open its **Rules** tab, replace everything with the contents of `firebase-rules.json`, and publish.
+3. Copy the database address from the **Data** tab into `DATABASE` in `js/scores.js`.
+
+Only a count for each score is stored. The rules let a count go up by one and nothing else, so scores cannot be deleted or replaced, but nothing stops someone from sending made-up scores.

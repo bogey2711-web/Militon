@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { key, distance, findAnswer, suggest, tooClever } from '../js/match.js';
+import { curve, betterThan, heights } from '../js/graph.js';
 import { MODES, zoneAt, factsBetween } from '../js/modes.js';
 
 const data = JSON.parse(fs.readFileSync(new URL('../data/game.json', import.meta.url)));
@@ -80,4 +81,14 @@ test('facts are in order, within reach, short enough for a phone, and have a sou
   }
   assert.equal(MODES.map.fmt(0), '316 km²');
   assert.equal(MODES.map.fmt(7000), '700,316 km²');
+});
+
+test('the score curve counts and marks correctly', () => {
+  const c = { 100: 3, 200: 1, 400: 1 }; // 200 is ours
+  assert.equal(betterThan(c, 200, 200), 75);
+  assert.equal(betterThan(c, 100, 100), 0);
+  assert.equal(betterThan({ 200: 1 }, 200, 200), null);
+  assert.equal(Math.max(...heights(c)), 1);
+  for (const s of [0, 385, 700]) { const svg = curve(c, s, ''); assert.ok(svg.includes('YOU')); assert.ok(!/NaN|undefined/.test(svg)); }
+  assert.ok(!curve({}, 50, '').includes('NaN'));
 });

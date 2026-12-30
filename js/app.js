@@ -1,7 +1,9 @@
-import { findAnswer, suggest, tooClever, key } from './match.js?v=5';
-import { Scene, GOAL } from './scene.js?v=5';
-import { MODES, modeOf, zoneAt, factsBetween } from './modes.js?v=5';
-import { sound } from './sound.js?v=5';
+import { findAnswer, suggest, tooClever, key } from './match.js?v=6';
+import { Scene, GOAL } from './scene.js?v=6';
+import { MODES, modeOf, zoneAt, factsBetween } from './modes.js?v=6';
+import { sound } from './sound.js?v=6';
+import { online, addScore, getScores } from './scores.js?v=6';
+import { curve, betterThan } from './graph.js?v=6';
 
 const SECONDS = 25, READY_MS = 3000, PER_ROUND = 7;
 const CATS = {
@@ -196,6 +198,15 @@ function ask() {
   };
 }
 
+/** One of the facts passed, at random. Ones not shown before come first. */
+function pickFact(list) {
+  if (!list.length) return null;
+  const seen = store.get('facts', []), id = (f) => f[0] + f[2], fresh = list.filter((f) => !seen.includes(id(f))), from = fresh.length ? fresh : list;
+  const fact = from[Math.floor(Math.random() * from.length)];
+  store.set('facts', [id(fact), ...seen.filter((x) => x !== id(fact))].slice(0, 400));
+  return fact;
+}
+
 function resolve(p, item) {
   clearInterval(tick);
   const points = item ? item[1] : 0, from = total() * 10;
@@ -204,7 +215,7 @@ function resolve(p, item) {
   saveLive();
   hud();
   const e = item && data.entities[item[0]];
-  const to = total() * 10, fact = factsBetween(mode, from, to).at(-1), left = GOAL - to;
+  const to = total() * 10, fact = pickFact(factsBetween(mode, from, to)), left = GOAL - to;
   const best = !item && data.entities[p.items.reduce((a, b) => (data.entities[b[0]].v > data.entities[a[0]].v ? b : a))[0]];
   show(`<div class="hit t${points}"><div class="badge">${TIERS[points]}${item ? ` · +${points}` : ''}</div>
     <h2>${item ? esc(e.t) : 'Out of time'}</h2>
@@ -221,10 +232,14 @@ function resolve(p, item) {
 
 function finish(replay = false) {
   const score = total(), { mode: kind, day } = round;
+  const dated = kind === 'daily' || kind === 'archive';
+  let send = !dated; // whether this score still has to be added to the players' scores
   if (!replay) {
-    if (kind === 'daily' || kind === 'archive') {
-      const all = store.get(kind, {});
-      if (!all[day] || total() > all[day].answers.reduce((s, a) => s + a.p, 0)) all[day] = { ids: round.ids, answers: round.answers };
+    store.set('history', [...pastScores(), score].slice(-500));
+    if (dated) {
+      const all = store.get(kind, {}), old = all[day], played = old || store.get(kind === 'daily' ? 'archive' : 'daily', {})[day];
+      // Only the first go at a day counts, because the answers are shown afterwards.
+      if (!old || score > sum(old.answers)) all[day] = { ids: round.ids, answers: round.answers, sent: played ? old?.sent ?? true : false, first: old?.first ?? score };
       store.set(kind, all); store.set('live.' + kind, null);
     }
     const st = store.get('stats', { rounds: 0, points: 0, best: 0, tiers: {} });
@@ -233,11 +248,13 @@ function finish(replay = false) {
     store.set('stats', st);
     sound.end();
   }
+  if (dated) send = store.get(kind, {})[day]?.sent === false;
   if (replay) scene.reset(score * 10); else scene.settle();
   const name = kind === 'daily' || kind === 'archive' ? `ADVANCE #${day}` : kind === 'category' ? CATS[round.cat][0].toUpperCase() + ' ROUND' : 'UNLIMITED';
   const passed = factsBetween(mode, 0, score * 10);
   const again = kind === 'daily' ? '<button class="small" data-go="unlimited">UNLIMITED ∞</button>' : '<button class="small" id="again">PLAY AGAIN</button>';
   panel(`<h1>${name}</h1><div class="total">${mode.fmt(score * 10)}</div><p>${score} of 700 points · reached <b>${zoneAt(mode, score * 10)}</b></p>
+    <div class="curve" id="curve"></div>
     <div class="grid" role="img" aria-label="${round.answers.map((a) => TIERS[a.p]).join(', ')}">${round.answers.map((a) => box(a.p)).join('')}</div>
     <p class="note">Open a prompt to see every accepted answer, with sources.</p>
     ${round.ids.map((id, i) => {
@@ -247,8 +264,31 @@ function finish(replay = false) {
   `${again}<button class="small" id="share">SHARE</button><button class="small" data-go="home">HOME</button>`);
   for (const d of document.querySelectorAll('.res')) d.ontoggle = () => { if (d.open && !$('.all', d).innerHTML) $('.all', d).innerHTML = allAnswers(promptById(d.dataset.id)); };
   $('#share').onclick = (ev) => share(ev.target, `Militon ${kind === 'daily' || kind === 'archive' ? '#' + day : '(' + name.toLowerCase() + ')'}\n${round.answers.map((a) => EMOJI[a.p]).join('')}\n${mode.fmt(score * 10)} · ${score}/700 · ${zoneAt(mode, score * 10)}\n${location.origin}${location.pathname}`);
+  showCurve(score, { kind, day, send });
   const cur = { ...round };
   if ($('#again')) $('#again').onclick = () => start(cur.mode, { day: cur.day, cat: cur.cat, again: true });
+}
+
+const sum = (answers) => answers.reduce((s, a) => s + a.p, 0);
+/** Every score finished in this browser. Before scores were listed, only the daily and archive ones were kept. */
+const pastScores = () => store.get('history', null) || ['daily', 'archive'].flatMap((k) => Object.values(store.get(k, {})).map((r) => sum(r.answers)));
+
+/** The curve of everyone's scores, or of your own rounds when the players' scores cannot be reached. */
+async function showCurve(score, { kind, day, send }) {
+  const el = $('#curve'), dated = kind === 'daily' || kind === 'archive', key = dated ? String(day) : kind === 'category' ? round.cat : 'unlimited';
+  const own = () => { const c = {}; for (const s of pastScores()) c[s] = (c[s] || 0) + 1; return c; };
+  const draw = (counts, own, who, none) => {
+    const pct = betterThan(counts, score, own), text = pct === null ? none : `Better than ${pct}% of ${who}`;
+    if (el.isConnected) el.innerHTML = `${curve(counts, score, text)}<p>${text}</p>`;
+  };
+  const mine = (note = '') => { draw(own(), score, 'your other rounds', 'Your first round. Play more to fill in the curve.'); if (note && el.isConnected) el.insertAdjacentHTML('beforeend', `<p class="note">${note}</p>`); };
+  if (!online) return mine();
+  const mark = (sent) => { if (!dated) return; const all = store.get(kind, {}); if (all[day]) { all[day].sent = sent; store.set(kind, all); } };
+  try {
+    if (send) { mark(true); await addScore(key, dated ? store.get(kind, {})[day].first : score).catch((e) => { mark(false); throw e; }); }
+    const counts = await getScores(key), who = kind === 'daily' && day === today() ? 'today’s players' : dated ? 'that day’s players' : `all players’ ${kind === 'category' ? CATS[key][0].toLowerCase() : 'unlimited'} rounds`;
+    draw(counts, dated ? store.get(kind, {})[day]?.first ?? null : score, who, dated ? 'You are the first player to finish this one.' : 'The first round finished by anyone.');
+  } catch { mine('The other players’ scores could not be reached, so this shows your own rounds.'); }
 }
 
 function allAnswers(p) {
@@ -306,6 +346,7 @@ const pages = {
     <p>A perfect round is 700 points. What the points do depends on the round:</p>
     <table><tr><td>Daily, Unlimited, Archive</td><td>your tiny country gains 1,000 km² a point</td></tr><tr><td>Armour</td><td>a tank drives 10m a point</td></tr><tr><td>Aircraft</td><td>a jet climbs 100 feet a point</td></tr><tr><td>Ships</td><td>a destroyer sails 10 nautical miles a point</td></tr><tr><td>Equipment</td><td>a soldier walks 10m a point, through eight biomes</td></tr></table><p>You pass true facts on the way.</p><p>Everyone gets the same daily advance, and a new one starts at midnight where you are.</p>`),
   sources: () => panel(`<h1>SOURCES</h1><p>Accepted answers come from the category listings and article titles on English Wikipedia (${esc(data.source.dump)} copy). Every answer in your results links to its article, so you can check it.</p>
+    ${online ? '<h2>Other players</h2><p>When you finish a round, its score is added to an anonymous count of all scores. Nothing about you is sent with it.</p>' : ''}
     <h2>How rarity is set</h2><p>Within each prompt, answers are ranked by how many times people opened their Wikipedia article in ${esc(data.source.views)}. The most-read answers score 10. The least-read one scores 100, or up to three if their numbers are very close. It measures how much people look something up, not how many players typed it.</p>
     <h2>Facts along the way</h2><p>Each was checked in December 2026. The list at the end of a round links to every source. The map’s countries are invented, but the sizes and facts are real.</p>
     <h2>Limits</h2><p>Wikipedia has gaps and mistakes, so a correct answer may sometimes be refused.</p>
@@ -336,7 +377,7 @@ $('#soundBtn').onclick = () => { settings.sound = !settings.sound; applySettings
 applySettings();
 show('<div class="title"><h1 class="logo">MILITON</h1><p class="sub">WARMING UP…</p></div>');
 try {
-  const res = await fetch('data/game.json?v=5');
+  const res = await fetch('data/game.json?v=6');
   if (!res.ok) throw new Error(res.status);
   data = await res.json();
   known = new Set(data.entities.flatMap((e) => [key(e.t), ...e.a]));

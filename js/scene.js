@@ -3,11 +3,11 @@
 // The other scenes are in full colour. A colour is a level in the current palette, or a CSS colour.
 // This file holds the shared tools, the battlefield and the tank. The jet, destroyer, soldier
 // and map each have a file of their own.
-import { PX as PX_PER_M, REV, rng, mix, SMOKE, SPARK, FIRE } from './draw.js?v=5';
-import { plane } from './plane.js?v=5';
-import { ship } from './ship.js?v=5';
-import { soldier } from './soldier.js?v=5';
-import { map } from './map.js?v=5';
+import { PX as PX_PER_M, REV, rng, mix, SMOKE, SPARK, FIRE } from './draw.js?v=6';
+import { plane } from './plane.js?v=6';
+import { ship } from './ship.js?v=6';
+import { soldier } from './soldier.js?v=6';
+import { map } from './map.js?v=6';
 export const GOAL = 7000; // units of distance in a perfect round
 const WORLDS = { tank: null, plane, ship, soldier, map };
 
