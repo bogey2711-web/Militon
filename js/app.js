@@ -1,9 +1,9 @@
-import { findAnswer, suggest, tooClever, key } from './match.js?v=7';
-import { Scene, GOAL } from './scene.js?v=7';
-import { MODES, modeOf, zoneAt, factsBetween } from './modes.js?v=7';
-import { sound } from './sound.js?v=7';
-import { online, addScore, getScores } from './scores.js?v=7';
-import { curve, betterThan } from './graph.js?v=7';
+import { findAnswer, suggest, tooClever, key } from './match.js?v=8';
+import { Scene, GOAL } from './scene.js?v=8';
+import { MODES, modeOf, zoneAt, factsBetween } from './modes.js?v=8';
+import { sound } from './sound.js?v=8';
+import { online, addScore, getScores } from './scores.js?v=8';
+import { curve, betterThan } from './graph.js?v=8';
 
 const SECONDS = 25, READY_MS = 3000, PER_ROUND = 7;
 const CATS = {
@@ -377,7 +377,7 @@ $('#soundBtn').onclick = () => { settings.sound = !settings.sound; applySettings
 applySettings();
 show('<div class="title"><h1 class="logo">MILITON</h1><p class="sub">WARMING UP…</p></div>');
 try {
-  const res = await fetch('data/game.json?v=7');
+  const res = await fetch('data/game.json?v=8');
   if (!res.ok) throw new Error(res.status);
   data = await res.json();
   known = new Set(data.entities.flatMap((e) => [key(e.t), ...e.a]));
