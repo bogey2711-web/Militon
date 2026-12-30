@@ -1,9 +1,10 @@
-import { findAnswer, suggest, tooClever, key } from './match.js?v=8';
-import { Scene, GOAL } from './scene.js?v=8';
-import { MODES, modeOf, zoneAt, factsBetween } from './modes.js?v=8';
-import { sound } from './sound.js?v=8';
-import { online, addScore, getScores } from './scores.js?v=8';
-import { curve, betterThan } from './graph.js?v=8';
+import { findAnswer, suggest, tooClever, key } from './match.js?v=9';
+import { Scene, GOAL } from './scene.js?v=9';
+import { MODES, modeOf, zoneAt, factsBetween } from './modes.js?v=9';
+import { sound } from './sound.js?v=9';
+import { online, addScore, getScores, addAnswer, getAnswers, getAnswersBefore } from './scores.js?v=9';
+import { rank, given } from './rarity.js?v=9';
+import { curve, betterThan } from './graph.js?v=9';
 
 const SECONDS = 25, READY_MS = 3000, PER_ROUND = 7;
 const CATS = {
@@ -111,18 +112,31 @@ function pick(pool, n) {
 }
 const inCat = (c) => data.prompts.filter((p) => p.c === c);
 
+// Points for each answer in this round, after players' answers are mixed in: { prompt id: items }. Prompts not in here use page views alone.
+let rare = {};
+async function loadRarity({ mode, day, ids }) {
+  const mine = rare = {};
+  if (!online) return;
+  const get = async (id) => { const p = promptById(id); mine[id] = rank(p.items, await (mode === 'daily' ? getAnswersBefore(day, id) : getAnswers(id)), data.entities); };
+  try { await get(ids[0]); await Promise.all(ids.slice(1).map((id) => get(id).catch(() => {}))); } catch { /* page views alone will do */ }
+}
+const itemsOf = (p) => rare[p.id] || p.items;
+
 function start(mode, opt = {}) {
   let ids;
   if (mode === 'daily' || mode === 'archive') {
     const done = store.get(mode, {})[opt.day];
-    if (done && !opt.again) { round = { mode, day: opt.day, ...done }; setMode(modeOf(round)); return finish(true); }
+    if (done && !opt.again) { round = { mode, day: opt.day, ...done }; loadRarity(round); setMode(modeOf(round)); return finish(true); }
     const live = store.get('live.' + mode, null);
-    if (live?.day === opt.day) { round = live; setMode(modeOf(round)); scene.reset(total() * 10); return ask(); }
+    if (live?.day === opt.day) { round = live; loadRarity(round); setMode(modeOf(round)); scene.reset(total() * 10); return ask(); }
     ids = dailyIds(opt.day);
   } else if (mode === 'category') ids = pick(inCat(opt.cat), PER_ROUND).map((p) => p.id);
   else ids = [...pick(inCat('armour'), 2), ...pick(inCat('aircraft'), 2), ...pick(inCat('ships'), 2), ...pick(inCat('equipment'), 1)].sort(() => Math.random() - 0.5).map((p) => p.id);
   if (mode === 'category' || mode === 'unlimited') store.set('seen', [...ids, ...store.get('seen', []).filter((id) => !ids.includes(id))].slice(0, 60));
-  round = { mode, day: opt.day, cat: opt.cat, ids, answers: [] };
+  // Answers count towards rarity, except on a day played before, when the answers have been seen.
+  const count = !opt.again && !store.get('daily', {})[opt.day] && !store.get('archive', {})[opt.day];
+  round = { mode, day: opt.day, cat: opt.cat, ids, answers: [], count: count || !opt.day };
+  loadRarity(round);
   setMode(modeOf(round));
   ask();
 }
@@ -209,9 +223,10 @@ function pickFact(list) {
 
 function resolve(p, item) {
   clearInterval(tick);
-  const points = item ? item[1] : 0, from = total() * 10;
+  const points = item ? itemsOf(p).find((x) => x[0] === item[0])[1] : 0, from = total() * 10;
   round.answers.push({ p: points, e: item ? data.entities[item[0]].t : null });
   delete round.began;
+  if (item && online && round.count) addAnswer(today(), p.id, key(data.entities[item[0]].t)).catch(() => {});
   saveLive();
   hud();
   const e = item && data.entities[item[0]];
@@ -262,7 +277,8 @@ function finish(replay = false) {
       return `<details class="res t${a.p}" data-id="${id}"><summary><span class="q">${esc(p.q)}</span><span>${a.e ? esc(a.e) : 'No answer'}</span><span class="p">+${a.p}</span></summary><div class="all"></div></details>`;
     }).join('')}${passed.length ? `<h2>Facts you passed</h2><ul class="facts">${passed.map(([km, t, src]) => `<li><b>${at(km)}</b> ${esc(t)} ${source(src)}</li>`).join('')}</ul>` : ''}`,
   `${again}<button class="small" id="share">SHARE</button><button class="small" data-go="home">HOME</button>`);
-  for (const d of document.querySelectorAll('.res')) d.ontoggle = () => { if (d.open && !$('.all', d).innerHTML) $('.all', d).innerHTML = allAnswers(promptById(d.dataset.id)); };
+  const { ids, answers } = round;
+  for (const d of document.querySelectorAll('.res')) d.ontoggle = () => { if (d.open && !$('.all', d).innerHTML) { const p = promptById(d.dataset.id); $('.all', d).innerHTML = allAnswers(p, answers[ids.indexOf(p.id)]); common(p, $('.all', d)); } };
   $('#share').onclick = (ev) => share(ev.target, `Militon ${kind === 'daily' || kind === 'archive' ? '#' + day : '(' + name.toLowerCase() + ')'}\n${round.answers.map((a) => EMOJI[a.p]).join('')}\n${mode.fmt(score * 10)} · ${score}/700 · ${zoneAt(mode, score * 10)}\n${location.origin}${location.pathname}`);
   showCurve(score, { kind, day, send });
   const cur = { ...round };
@@ -291,9 +307,20 @@ async function showCurve(score, { kind, day, send }) {
   } catch { mine('The other players’ scores could not be reached, so this shows your own rounds.'); }
 }
 
-function allAnswers(p) {
+/** What players answer most and least, above the list of answers. */
+async function common(p, el) {
+  if (!online) return;
+  const list = given(p.items, await getAnswers(p.id).catch(() => ({})), data.entities), all = list.reduce((s, x) => s + x[1], 0);
+  if (!all) return;
+  const show = (part) => part.map(([e, n]) => `${link(data.entities[e])} ${Math.round((n / all) * 100) || '<1'}%`).join(', ');
+  el.insertAdjacentHTML('afterbegin', `<div class="tier"><h3>PLAYERS’ ANSWERS (${num(all)})</h3><p>Most common: ${show(list.slice(0, 3))}${list.length > 5 ? `<br>Least common: ${show(list.slice(-3).reverse())}` : ''}</p></div>`);
+}
+
+/** Every accepted answer by rarity. mine: the answer given, listed under the points it scored at the time. */
+function allAnswers(p, mine) {
+  const items = itemsOf(p).map((i) => (mine?.e && data.entities[i[0]].t === mine.e ? [i[0], mine.p] : i));
   return Object.keys(TIERS).map(Number).filter(Boolean).sort((a, b) => b - a).map((t) => {
-    const list = p.items.filter((i) => i[1] === t).map((i) => data.entities[i[0]]).sort((a, b) => a.t.localeCompare(b.t));
+    const list = items.filter((i) => i[1] === t).map((i) => data.entities[i[0]]).sort((a, b) => a.t.localeCompare(b.t));
     return list.length ? `<div class="tier t${t}"><h3>${TIERS[t]} · ${t} (${list.length})</h3><p>${list.map(link).join(', ')}</p></div>` : '';
   }).join('');
 }
@@ -346,13 +373,13 @@ const pages = {
     <p>A perfect round is 700 points. What the points do depends on the round:</p>
     <table><tr><td>Daily, Unlimited, Archive</td><td>your tiny country gains 1,000 km² a point</td></tr><tr><td>Armour</td><td>a tank drives 10m a point</td></tr><tr><td>Aircraft</td><td>a jet climbs 100 feet a point</td></tr><tr><td>Ships</td><td>a destroyer sails 10 nautical miles a point</td></tr><tr><td>Equipment</td><td>a soldier walks 10m a point, through eight biomes</td></tr></table><p>You pass true facts on the way.</p><p>Everyone gets the same daily advance, and a new one starts at midnight where you are.</p>`),
   sources: () => panel(`<h1>SOURCES</h1><p>Accepted answers come from the category listings and article titles on English Wikipedia (${esc(data.source.dump)} copy). Every answer in your results links to its article, so you can check it.</p>
-    ${online ? '<h2>Other players</h2><p>When you finish a round, its score is added to an anonymous count of all scores. Nothing about you is sent with it.</p>' : ''}
-    <h2>How rarity is set</h2><p>Within each prompt, answers are ranked by how many times people opened their Wikipedia article in ${esc(data.source.views)}. The most-read answers score 10. The least-read one scores 100, or up to three if their numbers are very close. It measures how much people look something up, not how many players typed it.</p>
+    ${online ? '<h2>Other players</h2><p>Each accepted answer, and your score at the end of a round, is added to an anonymous count of all players’ answers and scores. Nothing about you is sent with it.</p>' : ''}
+    <h2>How rarity is set</h2><p>Within each prompt, answers are ranked by how many times people opened their Wikipedia article in ${esc(data.source.views)}. The most-read answers score 10. The least-read one scores 100, or up to three if their numbers are very close. ${online ? '</p><p>Players’ own answers then change that order. The more answers a prompt has had, the more they count: with 50 they count for half, and with 500 for about nine tenths. A daily advance uses the answers given before that day, so the points do not change while people play it.' : ''}</p>
     <h2>Facts along the way</h2><p>Each was checked in December 2026. The list at the end of a round links to every source. The map’s countries are invented, but the sizes and facts are real.</p>
     <h2>Limits</h2><p>Wikipedia has gaps and mistakes, so a correct answer may sometimes be refused.</p>
     <h2>Credits</h2><p>Titles and short descriptions are from <a href="https://en.wikipedia.org/" target="_blank" rel="noopener">Wikipedia</a>, under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. View counts are from the <a href="https://dumps.wikimedia.org/other/pageview_complete/readme.html" target="_blank" rel="noopener">Wikimedia page-view files</a>. Fonts: VT323 and Press Start 2P, under the SIL Open Font License.</p>
     <p>Militon is an unofficial fan game inspired by <a href="https://krillion.io/" target="_blank" rel="noopener">Krillion</a>. It is not connected to Krillion or to Wikipedia.</p>
-    <h2>Privacy</h2><p>There are no accounts, adverts or tracking scripts. Your scores and settings stay in this browser. The site is hosted by GitHub Pages, which may log visitors’ IP addresses.</p>`),
+    <h2>Privacy</h2><p>There are no accounts, adverts or tracking scripts. Your settings and record stay in this browser. Only the anonymous counts described above leave it, and they go to a Google Firebase database, which may log IP addresses. The site is hosted by GitHub Pages, which may log visitors’ IP addresses.</p>`),
 };
 
 function menu() {
@@ -377,7 +404,7 @@ $('#soundBtn').onclick = () => { settings.sound = !settings.sound; applySettings
 applySettings();
 show('<div class="title"><h1 class="logo">MILITON</h1><p class="sub">WARMING UP…</p></div>');
 try {
-  const res = await fetch('data/game.json?v=8');
+  const res = await fetch('data/game.json?v=9');
   if (!res.ok) throw new Error(res.status);
   data = await res.json();
   known = new Set(data.entities.flatMap((e) => [key(e.t), ...e.a]));

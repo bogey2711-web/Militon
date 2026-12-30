@@ -1,4 +1,4 @@
-import { PX, REV, rng, part, smooth } from './draw.js?v=8';
+import { PX, REV, rng, part, smooth } from './draw.js?v=9';
 // What the destroyer does for each score:
 //   0 engine dies, smokes and drifts        10 speeds up
 //  30 smashes a small wooden boat           60 depth charges force a submarine up

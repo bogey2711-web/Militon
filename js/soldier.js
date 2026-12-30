@@ -1,5 +1,5 @@
-import { PX, REV, rng, part, smooth, mix } from './draw.js?v=8';
-import { prop } from './props.js?v=8';
+import { PX, REV, rng, part, smooth, mix } from './draw.js?v=9';
+import { prop } from './props.js?v=9';
 // The soldier walks through a different biome every 1,000 metres.
 // What the soldier does for each score:
 //   0 trips and loses the helmet            10 walks on

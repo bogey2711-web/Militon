@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { key, distance, findAnswer, suggest, tooClever } from '../js/match.js';
 import { curve, betterThan, heights } from '../js/graph.js';
+import { rank, given } from '../js/rarity.js';
 import { MODES, zoneAt, factsBetween } from '../js/modes.js';
 
 const data = JSON.parse(fs.readFileSync(new URL('../data/game.json', import.meta.url)));
@@ -91,4 +92,15 @@ test('the score curve counts and marks correctly', () => {
   assert.equal(Math.max(...heights(c)), 1);
   for (const s of [0, 385, 700]) { const svg = curve(c, s, ''); assert.ok(svg.includes('YOU')); assert.ok(!/NaN|undefined/.test(svg)); }
   assert.ok(!curve({}, 50, '').includes('NaN'));
+});
+test('players change rarity gradually', () => {
+  const e = 'abcdefghijklmnopqrst'.split('').map((t) => ({ t })), items = e.map((_, i) => [i, i < 3 ? 10 : i < 8 ? 30 : i < 14 ? 60 : i < 19 ? 85 : 100]);
+  const points = (r, i) => r.find((x) => x[0] === i)[1];
+  assert.deepEqual(rank(items, {}, e), items);
+  assert.equal(points(rank(items, { t: 1 }, e), 19), 100); // one player cannot move an answer far
+  const many = rank(items, { t: 300, a: 1, b: 150 }, e);
+  assert.equal(points(many, 19), 10); // everyone knows it after all
+  assert.deepEqual(many.map((x) => x[1]), items.map((x) => x[1])); // as many answers at each rarity as before
+  assert.equal(new Set(many.map((x) => x[0])).size, 20);
+  assert.deepEqual(given(items, { t: 3, b: 5, zz: 9 }, e), [[1, 5], [19, 3]]);
 });

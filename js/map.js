@@ -1,4 +1,4 @@
-import { REV, rng, clamp, part, smooth, mix } from './draw.js?v=8';
+import { REV, rng, clamp, part, smooth, mix } from './draw.js?v=9';
 // The tactical map: an invented continent with contour lines, taken bit by bit from a tiny start.
 // What the front does for each score:
 //   0 the attack is thrown back       10 the front line creeps out     30 one thrust

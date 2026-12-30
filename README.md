@@ -22,6 +22,8 @@ There is no build step: the site is plain HTML, CSS and JavaScript.
 - **Other spellings and names** are Wikipedia's own redirects, plus short forms ("F-22", "Raptor").
 - **Rarity** ranks each prompt's answers by Wikipedia page views in November 2026, redirects included:
   most-viewed 15% = 10 points, next 25% = 30, next 30% = 60, the rest = 85. The least-viewed answer = 100, plus up to two more within 10% of its views.
+  Players' own answers are then mixed into that order (`js/rarity.js`): with 50 answers to a prompt they count for half, with 500 for about nine tenths.
+  Today's daily advance ignores answers given today, so its points stay the same all day.
 - **Misspellings** of an accepted answer get a "Did you mean" offer. Only misspellings that Wikipedia itself redirects count straight away.
 
 Titles and short descriptions are from Wikipedia, under
@@ -53,4 +55,4 @@ The curve at the end of a round compares your score with everyone's. The scores 
 2. Open its **Rules** tab, replace everything with the contents of `firebase-rules.json`, and publish.
 3. Copy the database address from the **Data** tab into `DATABASE` in `js/scores.js`.
 
-Only a count for each score is stored. The rules let a count go up by one and nothing else, so scores cannot be deleted or replaced, but nothing stops someone from sending made-up scores.
+Only counts are stored: how many rounds ended on each score (`scores`), and how often each answer was given, in total (`answers`) and per day (`days`). The rules let a count go up by one and nothing else, so counts cannot be deleted or replaced, but nothing stops someone from sending made-up ones. When `firebase-rules.json` changes, publish it again in the Rules tab.
